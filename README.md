@@ -12,7 +12,7 @@ A Linux audio processor for in-ear monitors, written in Rust for PipeWire.
 
 ## Install
 
-On Ubuntu 24.04:
+Build it on Ubuntu 24.04, or download a [ready-made build](https://github.com/brighteyekid/kz-dsp/releases/latest), unpack it and skip to the second step:
 
 ```bash
 sudo apt install -y git curl build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev

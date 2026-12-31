@@ -12,7 +12,7 @@
 //!  apps ──→ "iem-dspd" sink ──→ DSP ──→ default hardware sink
 //! ```
 
-use std::{path::PathBuf, sync::Arc};
+use std::{os::unix::net::UnixStream, path::PathBuf, sync::Arc};
 
 use iem_common::socket_path;
 use iem_dspd::{
@@ -43,13 +43,16 @@ fn main() -> anyhow::Result<()> {
         env!("CARGO_PKG_VERSION")
     );
 
-    let cfg_path = config_path();
-    let state = Arc::new(SharedState::new(load_or_create_config(&cfg_path)));
-
     let socket_path = socket_path();
+    if UnixStream::connect(&socket_path).is_ok() {
+        anyhow::bail!("iem-dspd is already running");
+    }
     if socket_path.exists() {
         std::fs::remove_file(&socket_path)?;
     }
+
+    let cfg_path = config_path();
+    let state = Arc::new(SharedState::new(load_or_create_config(&cfg_path)));
 
     // Build tokio runtime for IPC — does NOT touch the RT audio thread.
     let rt = tokio::runtime::Builder::new_multi_thread()

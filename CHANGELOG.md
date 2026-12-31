@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1
+
+- A second copy of the daemon now refuses to start. It used to take over the control socket and add a duplicate output device.
+- The website has a new playable demo with audible sound, movable speakers and a live equalizer.
+
 ## 1.1.0
 
 ### Fixed
