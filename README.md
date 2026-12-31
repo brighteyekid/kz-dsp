@@ -1,39 +1,18 @@
-# iem-dspd — KZ Castor IEM DSP Daemon
+<p align="center"><img src="website/icon.svg" width="96" alt=""></p>
+<h1 align="center">KZ Castor DSP</h1>
+<p align="center">Hear your earphones like speakers in a room.</p>
+<p align="center"><a href="https://github.com/brighteyekid/kz-dsp/actions/workflows/ci.yml"><img src="https://github.com/brighteyekid/kz-dsp/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a></p>
+<p align="center"><a href="https://kz-dsp.vercel.app/">Website</a> &nbsp; <a href="https://kz-dsp.vercel.app/doc/">Guide</a> &nbsp; <a href="architecture.md">Architecture</a> &nbsp; <a href="CHANGELOG.md">Changelog</a></p>
 
-High-performance, low-latency audio DSP pipeline engineered for the KZ Castor IEM.
+A Linux audio processor for in-ear monitors, written in Rust for PipeWire.
 
-![KZ DSP Logo](website/logo.png)
-
-## 🏗 System Architecture
-
-```mermaid
-graph TD
-    classDef daemon fill:#0A0A0A,stroke:#1AA88E,stroke-width:2px,color:#FFF,border-radius:8px;
-    classDef cv fill:#0A0A0A,stroke:#C8A2FF,stroke-width:2px,color:#FFF,border-radius:8px;
-    classDef ui fill:#0A0A0A,stroke:#555,stroke-width:2px,color:#FFF,border-radius:8px;
-    classDef pw fill:#111,stroke:#333,stroke-width:1px,color:#DDD;
-
-    subgraph "External Control"
-        UI["iem-ui<br/>(Egui User Interface)"]:::ui
-        CV["iem-tracker.py<br/>(OpenCV + MediaPipe)"]:::cv
-    end
-
-    subgraph "IEM-DSPD Background Daemon (Rust)"
-        IPC["Fast-Path IPC<br/>(Unix Domain Sockets)"]:::daemon
-        DSP["Real-Time DSP Engine<br/>(Woodworth HRTF + Freeverb)"]:::daemon
-        PW["PipeWire Streams<br/>(Virtual Sink in, Hardware Sink out)"]:::pw
-
-        IPC ==>|Lock-Free Atomic Config Swap| DSP
-        DSP <==>|Zero-Allocation Audio Stream| PW
-    end
-
-    UI -.->|JSON State Update| IPC
-    CV ==>|Real-Time Head Yaw Data| IPC
-```
+- **Equalizer:** up to ten bands, with a default preset for the KZ Castor.
+- **Spatial audio:** 3D speaker positioning (Woodworth spherical-head model with optional room reverb) or BS2B crossfeed.
+- **Head tracking:** an optional webcam script keeps the virtual speakers in place while your head turns.
 
 ## Install
 
-On a fresh Ubuntu 24.04 machine:
+On Ubuntu 24.04:
 
 ```bash
 sudo apt install -y git curl build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev
@@ -44,40 +23,45 @@ cd kz-dsp
 cargo build --release
 ```
 
-Install the daemon as a user service, and the control panel:
+Install and start it:
 
 ```bash
 install -Dm755 target/release/iem-dspd target/release/iem-ui -t ~/.cargo/bin
 install -Dm644 systemd/iem-dspd.service -t ~/.config/systemd/user
 install -Dm644 iem-ui.desktop -t ~/.local/share/applications
+install -Dm644 website/icon.svg ~/.local/share/icons/hicolor/scalable/apps/iem-ui.svg
 systemctl --user daemon-reload
 systemctl --user enable iem-dspd
 systemctl --user restart iem-dspd
 ```
 
-Then choose **KZ Castor DSP** as the output device in your sound settings. The daemon plays the processed audio into your real output device. Run `iem-ui` to tune it.
+Choose **KZ Castor DSP** as the output device in your sound settings. Start at a low volume. Open **KZ Castor DSP** from your applications, or run `iem-ui`, to adjust the sound.
 
-## Core Features
+The [guide](https://kz-dsp.vercel.app/doc/) covers settings, head tracking, scripting, troubleshooting and uninstalling.
 
-1. **Native PipeWire Integration:** A virtual sink that feeds your hardware sink within the same audio cycle.
-2. **Zero-Allocation Real-Time Thread:** All DSP algorithms operate on pre-allocated memory. A test fails if the audio path allocates or frees.
-3. **Parametric Mastering:** 10-band biquad PEQ.
-4. **Immersive Spatial Audio:**
-   * Woodworth Spherical-Head Model HRTF.
-   * Internal LFO-driven auto-spin (orbital audio).
-   * Freeverb-style reverb for room acoustics.
-5. **Apple Vision Pro-Style World Lock:**
-   * External Python script uses OpenCV and MediaPipe to calculate head yaw.
-   * Feeds counter-rotation data directly to the Rust DSP fast-path via IPC Unix Socket (avoiding disk I/O).
+## How it fits together
 
-## Documentation
-
-See the [documentation site](https://kz-dsp.vercel.app/doc/index.html) or [`DOCS.md`](DOCS.md) for configuration and head tracking, and [`architecture.md`](architecture.md) for the design.
-
-## Development
-
-```bash
-cargo fmt --all -- --check
-cargo clippy --all-targets -- -D warnings
-cargo test --all-targets
+```mermaid
+graph LR
+    Apps[Your apps] --> Sink
+    subgraph iem-dspd
+        Sink[Virtual sink] --> EQ --> Spatial[Spatial audio] --> Gain[Gain and limit]
+    end
+    Gain --> Out[Your output device]
+    UI[iem-ui] -. settings .-> iem-dspd
+    Tracker[iem-tracker.py] -. head yaw .-> iem-dspd
 ```
+
+| Path | Contents |
+| --- | --- |
+| `iem-dspd/` | Audio daemon |
+| `iem-ui/` | Control panel |
+| `iem-common/` | Config format and control protocol |
+| `iem-tracker.py` | Webcam head tracker |
+| `website/` | Website and guide |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems as described in [SECURITY.md](SECURITY.md).
+
+MIT licensed. An independent project, not affiliated with KZ.

@@ -1,0 +1,41 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Check that the tag matches the crate version
+        run: test "$TAG" = "v$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "iem-dspd").version')"
+      - run: cargo test --locked --workspace --all-targets
+      - run: cargo build --locked --release --workspace
+      - name: Package
+        run: |
+          name="kz-dsp-$TAG-x86_64-linux"
+          mkdir "$name"
+          cp -r --parents target/release/iem-dspd target/release/iem-ui systemd iem-ui.desktop website/icon.svg \
+            config iem-tracker.py face_landmarker.task requirements.txt README.md CHANGELOG.md LICENSE "$name"
+          tar czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+      - name: Publish
+        run: |
+          awk -v v="## ${TAG#v}" '$0 == v {on=1; next} /^## / {on=0} on' CHANGELOG.md > notes.md
+          gh release create "$TAG" kz-dsp-*.tar.gz kz-dsp-*.sha256 --title "$TAG" --notes-file notes.md

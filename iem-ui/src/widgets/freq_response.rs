@@ -140,7 +140,7 @@ pub fn compute_response(cfg: &DspConfig) -> Vec<[f64; 2]> {
                 .sum::<f32>()
                 + out_gain_db;
 
-            [f as f64, total_db as f64]
+            [f64::from(f.log10()), total_db as f64]
         })
         .collect()
 }
@@ -166,7 +166,7 @@ pub fn show(ui: &mut egui::Ui, cfg: &DspConfig) {
                     let t = i as f32 / (CURVE_POINTS - 1) as f32;
                     let f = F_MIN * (F_MAX / F_MIN).powf(t);
                     let db = biquad_magnitude_db(b.freq, b.gain_db, b.q, b.filter_type, fs, f);
-                    [f as f64, db as f64]
+                    [f64::from(f.log10()), db as f64]
                 })
                 .collect();
             Line::new(PlotPoints::from(pts))
@@ -181,8 +181,21 @@ pub fn show(ui: &mut egui::Ui, cfg: &DspConfig) {
     Plot::new("freq_response")
         .height(220.0)
         .x_axis_label("Frequency (Hz)")
+        .x_axis_formatter(|mark, _| match 10_f64.powf(mark.value).round() {
+            hz if hz >= 1_000.0 => format!("{}k", hz / 1_000.0),
+            hz => format!("{hz}"),
+        })
         .y_axis_label("Gain (dB)")
-        .x_grid_spacer(egui_plot::log_grid_spacer(10))
+        .x_grid_spacer(|_| {
+            // The axis holds log10(Hz), so lines sit at round frequencies.
+            [20.0, 50.0, 100.0, 200.0, 500.0, 1e3, 2e3, 5e3, 1e4, 2e4]
+                .map(|hz: f64| egui_plot::GridMark {
+                    value: hz.log10(),
+                    step_size: 1.0,
+                })
+                .to_vec()
+        })
+        .label_formatter(|_, point| format!("{:.0} Hz\n{:+.1} dB", 10_f64.powf(point.x), point.y))
         .y_axis_min_width(40.0)
         .allow_scroll(false)
         .show(ui, |plot_ui| {

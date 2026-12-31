@@ -35,7 +35,7 @@ pub fn show(ui: &mut Ui, cfg: &mut iem_common::HrtfConfig) -> bool {
     let (rect, _response) = ui.allocate_exact_size(Vec2::splat(pad_size), Sense::hover());
 
     let center = rect.center();
-    let radius = pad_size * 0.44;
+    let radius = pad_size * 0.42;
     let painter = ui.painter_at(rect);
 
     // Background circle

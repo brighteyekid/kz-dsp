@@ -1,80 +1,106 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>KZ Castor DSP - Documentation</title>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono&display=swap" rel="stylesheet">
-    <style>
-        body {
-            background-color: #050505;
-            color: #E0E0E0;
-            font-family: 'Inter', sans-serif;
-            line-height: 1.6;
-            margin: 0;
-            padding: 4rem;
-        }
-        ::-webkit-scrollbar { display: none; }
-        html { scrollbar-width: none; -ms-overflow-style: none; }
-        
-        .container {
-            max-width: 800px;
-            margin: 0 auto;
-        }
-        h1 { color: #C8A2FF; font-size: 3rem; margin-bottom: 2rem; font-weight: 600; letter-spacing: -0.03em; }
-        h2 { color: #1AA88E; margin-top: 3rem; border-bottom: 1px solid #1F1F24; padding-bottom: 0.5rem; font-weight: 600; }
-        p { color: #888; margin-bottom: 1.5rem; }
-        code { background: #111; padding: 0.2rem 0.4rem; font-family: 'JetBrains Mono', monospace; font-size: 0.9em; color: #FFF; border-radius: 4px;}
-        pre { background: #0A0A0A; padding: 1.5rem; border: 1px solid #1F1F24; overflow-x: auto; margin-bottom: 2rem; border-radius: 4px; }
-        pre code { background: transparent; padding: 0; color: #aaa; }
-        a { color: #FFF; text-decoration: none; }
-        .back { display: inline-block; margin-bottom: 3rem; color: #666; transition: color 0.3s; font-size: 0.9rem; letter-spacing: 0.1em; text-transform: uppercase;}
-        .back:hover { color: #FFF; }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide: KZ Castor DSP</title>
+<meta name="description" content="A Linux audio processor for in-ear monitors. Corrects their tuning and places the music in front of you, with optional webcam head tracking. Written in Rust for PipeWire.">
+<link rel="canonical" href="https://kz-dsp.vercel.app/doc/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kz-dsp.vercel.app/doc/">
+<meta property="og:title" content="Guide: KZ Castor DSP">
+<meta property="og:description" content="A Linux audio processor for in-ear monitors. Corrects their tuning and places the music in front of you, with optional webcam head tracking. Written in Rust for PipeWire.">
+<meta property="og:image" content="https://kz-dsp.vercel.app/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A listener's head from above, with a blue left speaker and a red right speaker in front.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10151d" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
-    <div class="container">
-        <a href="../index.html" class="back">← Back to Home</a>
-        
-        <h1>Documentation</h1>
-        <p>The KZ Castor DSP is an advanced audio daemon and UI suite built in Rust, using PipeWire for low-latency audio processing. This guide explains how to deploy and configure the entire stack.</p>
-        
-        <h2>1. Installation</h2>
-        <p>On a fresh Ubuntu 24.04 machine:</p>
-        <pre><code>sudo apt install -y git curl build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev
+<header class="top wrap">
+<a class="brand" href="/"><img src="/icon.svg" alt="" width="32" height="32">KZ Castor DSP</a>
+<nav aria-label="Main"><a href="/doc/">Guide</a><a href="https://github.com/brighteyekid/kz-dsp">GitHub</a></nav>
+</header>
+<div class="guide wrap">
+<aside><nav aria-label="Guide sections"><ul><li><a href="#install">Install</a></li><li><a href="#listen">Start listening</a></li><li><a href="#modes">Spatial modes</a></li><li><a href="#tracking">Head tracking</a></li><li><a href="#settings">Configuration file</a></li><li><a href="#trouble">Troubleshooting</a></li><li><a href="#protocol">Control it from a script</a></li><li><a href="#remove">Uninstall</a></li></ul></nav></aside>
+<main>
+<h1>Guide</h1>
+<h2 id="install">Install</h2>
+<p>These steps are tested on Ubuntu 24.04. Other distributions with PipeWire need the same libraries under their own package names.</p>
+<h3>Build</h3><div class="code"><pre><code>sudo apt install -y git curl build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev
 curl -sSf https://sh.rustup.rs | sh -s -- -y &amp;&amp; . "$HOME/.cargo/env"   # skip if you have Rust 1.88+
 
 git clone https://github.com/brighteyekid/kz-dsp.git
 cd kz-dsp
-cargo build --release</code></pre>
-
-        <h2>2. Running the Daemon</h2>
-        <p>Install the daemon as a systemd user service, along with the control panel:</p>
-        <pre><code>install -Dm755 target/release/iem-dspd target/release/iem-ui -t ~/.cargo/bin
+cargo build --release</code></pre></div>
+<h3>Install and start</h3><div class="code"><pre><code>install -Dm755 target/release/iem-dspd target/release/iem-ui -t ~/.cargo/bin
 install -Dm644 systemd/iem-dspd.service -t ~/.config/systemd/user
 install -Dm644 iem-ui.desktop -t ~/.local/share/applications
+install -Dm644 website/icon.svg ~/.local/share/icons/hicolor/scalable/apps/iem-ui.svg
 systemctl --user daemon-reload
 systemctl --user enable iem-dspd
-systemctl --user restart iem-dspd</code></pre>
-        <p>Then choose <strong>KZ Castor DSP</strong> as the output device in your sound settings. The daemon plays the processed audio into your real output device.</p>
-        <p>To view the control panel, run <code>iem-ui</code> in your terminal or application launcher.</p>
-
-        <h2>3. Enabling Spatial Head Tracking</h2>
-        <p>World-locked spatial audio requires the Python tracker module which uses OpenCV and MediaPipe Tasks API to estimate head yaw. Run it from the cloned <code>kz-dsp</code> folder, with the daemon running.</p>
-        <pre><code>sudo apt install -y python3-venv
+systemctl --user restart iem-dspd</code></pre></div>
+<p>If your desktop can't find <code>iem-ui</code>, log out and back in so <code>~/.cargo/bin</code> is on your path.</p>
+<h2 id="listen">Start listening</h2>
+<ol><li>Turn your volume down.</li><li>Open your sound settings and choose <strong>KZ Castor DSP</strong> as the output device.</li><li>Play something. The processed audio goes to your real output device.</li><li>Open <strong>KZ Castor DSP</strong> from your applications, or run <code>iem-ui</code>, to adjust it.</li></ol>
+<p>Changes in the control panel apply immediately and are saved.</p>
+<h2 id="modes">Spatial modes</h2>
+<div class="scroll"><table class="facts"><thead><tr><th scope="col">Mode</th><th scope="col">What it does</th></tr></thead><tbody><tr><td>HRTF 3D</td><td>Places two virtual speakers around you and models how sound reaches each ear. Drag L and R to move them. This is the default.</td></tr><tr><td>BS2B</td><td>Feeds a little of each channel to the other ear, which softens hard left and right mixes.</td></tr><tr><td>Off</td><td>EQ only.</td></tr></tbody></table></div>
+<h2 id="tracking">Head tracking</h2>
+<p>The tracker uses a webcam to keep the virtual speakers still while your head turns. Set the mode to HRTF 3D, then run this from the <code>kz-dsp</code> folder:</p>
+<div class="code"><pre><code>sudo apt install -y python3-venv
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python3 iem-tracker.py</code></pre>
-        <p>Once running, your audio stage will physically lock to your room. To recenter the tracker, press <code>c</code> and <code>Enter</code> in the python terminal.</p>
-    </div>
+python3 iem-tracker.py</code></pre></div>
+<p>Look straight ahead, then press <kbd>c</kbd> and <kbd>Enter</kbd> in the terminal to set the center. Press <kbd>Esc</kbd> in the video window to stop.</p>
+<h2 id="settings">Configuration file</h2>
+<p>Settings are stored in <code>~/.config/iem-dspd/config.toml</code>. The repository has a <a href="https://github.com/brighteyekid/kz-dsp/blob/main/config/config.toml">commented copy</a>. After editing the file, restart the daemon:</p>
+<div class="code"><pre><code>systemctl --user restart iem-dspd</code></pre></div>
+<div class="scroll"><table class="facts"><thead><tr><th scope="col">Setting</th><th scope="col">Range</th><th scope="col">Meaning</th></tr></thead><tbody><tr><td><code>sample_rate</code></td><td>8000 to 192000</td><td>Processing rate in Hz</td></tr><tr><td><code>quantum</code></td><td>16 to 8192</td><td>Requested block size in frames. Smaller means less delay and more CPU use.</td></tr><tr><td><code>output_gain_db</code></td><td>-60 to 12</td><td>Final volume. Lower it if loud passages distort.</td></tr><tr><td><code>[[peq]]</code></td><td>up to 10</td><td>One EQ band: <code>type</code>, <code>freq</code>, <code>gain_db</code> (±30), <code>q</code> (0.1 to 20) and <code>enabled</code></td></tr><tr><td><code>spatial.mode</code></td><td><code>off</code>, <code>crossfeed</code>, <code>hrtf</code></td><td>Spatial mode</td></tr><tr><td><code>left_azimuth_deg</code><br><code>right_azimuth_deg</code></td><td>-180 to 180</td><td>Speaker positions. 0 is front, -90 is left, 90 is right.</td></tr><tr><td><code>elevation_deg</code></td><td>-90 to 90</td><td>Speaker height</td></tr><tr><td><code>wet</code></td><td>0 to 1</td><td>Strength of the 3D effect</td></tr><tr><td><code>head_scale</code></td><td>0.1 to 3</td><td>Head size. Larger increases the delay between ears.</td></tr><tr><td><code>room_reverb</code></td><td>0 to 1</td><td>Room size</td></tr><tr><td><code>auto_spin_hz</code></td><td>0 to 20</td><td>Turns per second around your head</td></tr><tr><td><code>crossfeed.cutoff_hz</code></td><td>20 to 20000</td><td>BS2B low-pass frequency</td></tr><tr><td><code>crossfeed.feed_level</code></td><td>0 to 1</td><td>BS2B strength</td></tr><tr><td><code>crossfeed.delay_samples</code></td><td>0 to 383</td><td>BS2B delay</td></tr></tbody></table></div>
+<p>EQ types are <code>peaking</code>, <code>low_shelf</code>, <code>high_shelf</code>, <code>low_pass</code>, <code>high_pass</code>, <code>notch</code> and <code>all_pass</code>. The speaker, room and head settings belong under <code>[spatial.hrtf]</code>.</p>
+<p>Numbers outside the range are clamped. If the file has a syntax error or a misspelled setting, the daemon copies it to <code>config.toml.bak</code> and starts with the default preset.</p>
+<h2 id="trouble">Troubleshooting</h2>
+<h3>No sound</h3><p>Check that the service is running and read its log:</p><div class="code"><pre><code>systemctl --user status iem-dspd
+journalctl --user -u iem-dspd -n 30</code></pre></div>
+<p>If it's running, choose your earphones as the output device, then choose KZ Castor DSP again.</p>
+<h3>The control panel says "Daemon offline"</h3><p>Start the service with <code>systemctl --user start iem-dspd</code>, then reopen the control panel. After an upgrade from 0.1.0, reinstall the service file too: the control socket moved from <code>/tmp</code> to <code>$XDG_RUNTIME_DIR</code>.</p>
+<h3>Crackling</h3><p>Raise <code>quantum</code> to 512 or 1024 and restart the daemon.</p>
+<h3>Distortion on loud music</h3><p>Lower the output gain. EQ boosts and the 3D effect both add level.</p>
+<h3>Spatial audio does nothing</h3><p>Config files from 0.1.0 have no spatial section, so the mode starts as Off. Choose HRTF 3D in the control panel.</p>
+<h2 id="protocol">Control it from a script</h2>
+<p>The daemon listens on <code>$XDG_RUNTIME_DIR/iem-dspd.sock</code>. Each message is a 4-byte little-endian length followed by JSON. Only your user can connect.</p>
+<div class="code"><pre><code>import json, os, socket, struct
 
-    <!-- Lenis for smooth scrolling -->
-    <script src="https://cdn.jsdelivr.net/gh/studio-freight/lenis@1.0.19/bundled/lenis.min.js"></script>
-    <script>
-        const lenis = new Lenis({ smooth: true });
-        function raf(time) { lenis.raf(time); requestAnimationFrame(raf); }
-        requestAnimationFrame(raf);
-    </script>
+s = socket.socket(socket.AF_UNIX)
+s.connect(os.environ["XDG_RUNTIME_DIR"] + "/iem-dspd.sock")
+stream = s.makefile("rwb")
+
+def send(message):
+    data = json.dumps(message).encode()
+    stream.write(struct.pack("&lt;I", len(data)) + data)
+    stream.flush()
+    size = struct.unpack("&lt;I", stream.read(4))[0]
+    return json.loads(stream.read(size))
+
+print(send({"cmd": "set_band_gain", "band": 0, "gain_db": 2.0}))</code></pre></div>
+<div class="scroll"><table class="facts"><thead><tr><th scope="col">Command</th><th scope="col">Fields</th></tr></thead><tbody><tr><td><code>get_config</code></td><td>none</td></tr><tr><td><code>set_config</code></td><td><code>config</code></td></tr><tr><td><code>set_band_gain</code></td><td><code>band</code> (from 0), <code>gain_db</code></td></tr><tr><td><code>set_band_enabled</code></td><td><code>band</code>, <code>enabled</code></td></tr><tr><td><code>set_head_yaw</code></td><td><code>yaw_deg</code>. Positive is right. Not saved.</td></tr><tr><td><code>reload_config</code></td><td>none</td></tr><tr><td><code>shutdown</code></td><td>none</td></tr></tbody></table></div>
+<h2 id="remove">Uninstall</h2>
+<div class="code"><pre><code>systemctl --user disable --now iem-dspd
+rm ~/.cargo/bin/iem-dspd ~/.cargo/bin/iem-ui
+rm ~/.config/systemd/user/iem-dspd.service
+rm ~/.local/share/applications/iem-ui.desktop
+rm ~/.local/share/icons/hicolor/scalable/apps/iem-ui.svg
+systemctl --user daemon-reload</code></pre></div><p>Your settings stay in <code>~/.config/iem-dspd</code>. Delete that folder if you no longer want them.</p>
+</main>
+</div>
+<footer><div class="wrap"><span>MIT licensed. An independent project, not affiliated with KZ.</span><nav aria-label="Footer"><a href="/doc/">Guide</a><a href="https://github.com/brighteyekid/kz-dsp">Source</a><a href="https://github.com/brighteyekid/kz-dsp/releases">Releases</a><a href="https://github.com/brighteyekid/kz-dsp/issues">Report a problem</a></nav></div></footer>
+<script src="/copy.js" type="module"></script>
 </body>
 </html>

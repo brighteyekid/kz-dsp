@@ -177,14 +177,14 @@ impl eframe::App for IemApp {
 fn render_header(ui: &mut egui::Ui, app: &mut IemApp) {
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("⟁  KZ Castor DSP")
+            RichText::new("KZ Castor DSP")
                 .font(FontId::proportional(20.0))
                 .color(Color32::from_rgb(0x5E, 0xEA, 0xD4))
                 .strong(),
         );
         ui.separator();
         ui.label(
-            RichText::new("10-Band PEQ + BS2B Crossfeed")
+            RichText::new("Equalizer and spatial audio")
                 .font(FontId::proportional(13.0))
                 .color(Color32::from_rgb(0x8A, 0x8D, 0xA8)),
         );
