@@ -14,7 +14,12 @@ stays_open() {
 weston --backend=headless-backend.so --use-gl --socket=wayland-test >"$XDG_RUNTIME_DIR/weston.log" 2>&1 &
 weston=$!
 trap 'kill $weston' EXIT
-sleep 2
+tries=0
+until [ -S "$XDG_RUNTIME_DIR/wayland-test" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -le 60 ] || { cat "$XDG_RUNTIME_DIR/weston.log"; exit 1; }
+    sleep 0.5
+done
 stays_open env -u DISPLAY WAYLAND_DISPLAY=wayland-test "$app"
 echo "Wayland: ok"
 stays_open env -u WAYLAND_DISPLAY xvfb-run -a "$app"
