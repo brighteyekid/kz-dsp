@@ -70,10 +70,10 @@ python3 iem-tracker.py</code></pre></div>
 <h3>No sound</h3><p>Check that the service is running and read its log:</p><div class="code"><pre><code>systemctl --user status iem-dspd
 journalctl --user -u iem-dspd -n 30</code></pre></div>
 <p>If it's running, choose your earphones as the output device, then choose KZ Castor DSP again.</p>
-<h3>The control panel says "Daemon offline"</h3><p>Start the service with <code>systemctl --user start iem-dspd</code>, then reopen the control panel. After an upgrade from 0.1.0, reinstall the service file too: the control socket moved from <code>/tmp</code> to <code>$XDG_RUNTIME_DIR</code>.</p>
+<h3>The control panel says "Daemon offline"</h3><p>Start the service with <code>systemctl --user start iem-dspd</code>, then reopen the control panel. After an upgrade from 1.0, reinstall the service file too: the control socket moved from <code>/tmp</code> to <code>$XDG_RUNTIME_DIR</code>.</p>
 <h3>Crackling</h3><p>Raise <code>quantum</code> to 512 or 1024 and restart the daemon.</p>
 <h3>Distortion on loud music</h3><p>Lower the output gain. EQ boosts and the 3D effect both add level.</p>
-<h3>Spatial audio does nothing</h3><p>Config files from 0.1.0 have no spatial section, so the mode starts as Off. Choose HRTF 3D in the control panel.</p>
+<h3>Spatial audio does nothing</h3><p>Config files from 1.0 have no spatial section, so the mode starts as Off. Choose HRTF 3D in the control panel.</p>
 <h2 id="protocol">Control it from a script</h2>
 <p>The daemon listens on <code>$XDG_RUNTIME_DIR/iem-dspd.sock</code>. Each message is a 4-byte little-endian length followed by JSON. Only your user can connect.</p>
 <div class="code"><pre><code>import json, os, socket, struct
