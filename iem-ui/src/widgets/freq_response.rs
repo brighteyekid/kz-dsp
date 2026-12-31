@@ -4,7 +4,7 @@
 //! bands using `egui_plot`. Calculation is pure Rust scalar math — no GPU.
 
 use egui::{Color32, Stroke};
-use egui_plot::{Line, Plot, PlotPoints};
+use egui_plot::{HoverPosition, Line, Plot, PlotPoints};
 use iem_common::{DspConfig, FilterType};
 use std::f32::consts::PI;
 
@@ -149,10 +149,9 @@ pub fn compute_response(cfg: &DspConfig) -> Vec<[f64; 2]> {
 pub fn show(ui: &mut egui::Ui, cfg: &DspConfig) {
     let points = compute_response(cfg);
 
-    let combined = Line::new(PlotPoints::from(points))
+    let combined = Line::new("Combined", PlotPoints::from(points))
         .color(Color32::from_rgb(0x5E, 0xEA, 0xD4)) // teal
-        .stroke(Stroke::new(2.0_f32, Color32::from_rgb(0x5E, 0xEA, 0xD4)))
-        .name("Combined");
+        .stroke(Stroke::new(2.0_f32, Color32::from_rgb(0x5E, 0xEA, 0xD4)));
 
     // Per-band individual curves (dim)
     let fs = cfg.sample_rate as f32;
@@ -169,7 +168,7 @@ pub fn show(ui: &mut egui::Ui, cfg: &DspConfig) {
                     [f64::from(f.log10()), db as f64]
                 })
                 .collect();
-            Line::new(PlotPoints::from(pts))
+            Line::new("Band", PlotPoints::from(pts))
                 .color(Color32::from_rgba_premultiplied(180, 180, 255, 60))
                 .stroke(Stroke::new(
                     1.0_f32,
@@ -195,7 +194,15 @@ pub fn show(ui: &mut egui::Ui, cfg: &DspConfig) {
                 })
                 .to_vec()
         })
-        .label_formatter(|_, point| format!("{:.0} Hz\n{:+.1} dB", 10_f64.powf(point.x), point.y))
+        .label_formatter(|hover| {
+            let (HoverPosition::NearDataPoint { position, .. }
+            | HoverPosition::Elsewhere { position }) = hover;
+            Some(format!(
+                "{:.0} Hz\n{:+.1} dB",
+                10_f64.powf(position.x),
+                position.y
+            ))
+        })
         .y_axis_min_width(40.0)
         .allow_scroll(false)
         .show(ui, |plot_ui| {

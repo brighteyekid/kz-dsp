@@ -33,8 +33,9 @@ use crate::{dsp::DspEngine, state::SharedState};
 const SAMPLE_BYTES: usize = std::mem::size_of::<f32>();
 const FRAME_BYTES: usize = 2 * SAMPLE_BYTES;
 
-/// Samples processed at a time. Larger PipeWire blocks are split.
-const SCRATCH_SAMPLES: usize = 4096;
+/// Samples processed at a time: 256 frames. Speaker positions update once per piece, so
+/// movement stays smooth in larger PipeWire blocks.
+const SCRATCH_SAMPLES: usize = 512;
 
 const LINK_GROUP: &str = "iem-dspd";
 

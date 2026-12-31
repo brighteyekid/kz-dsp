@@ -381,7 +381,7 @@ impl HrtfProcessor {
             l_az += spin_deg;
             r_az += spin_deg;
 
-            // Advance phase per block (approx 5.3ms for 256 samples @ 48kHz)
+            // Advance phase per block
             let block_time = (buf.len() / 2) as f32 / self.fs;
             self.spin_phase = (self.spin_phase + self.spin_hz * block_time).fract();
         } else {

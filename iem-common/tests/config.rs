@@ -118,7 +118,7 @@ fn hostile_values_are_clamped() {
         }
         .sanitized();
 
-        assert_eq!((cfg.sample_rate, cfg.quantum), (48_000, 256));
+        assert_eq!((cfg.sample_rate, cfg.quantum), (48_000, 1024));
         assert_eq!(cfg.peq.len(), MAX_PEQ_BANDS);
         let band = cfg.peq[0];
         assert!((10.0..=48_000.0 * 0.49).contains(&band.freq));
