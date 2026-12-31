@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- Fixed dropouts with browsers: the default `quantum` is now 1024 instead of 256. If your config file still says 256, change it and restart the daemon.
+- Speaker movement stays as smooth as before at any block size.
+- Updated every dependency, including the control panel's UI library. Building now needs Rust 1.95 or later.
+- The control panel always uses its dark theme, and its window is tall enough for all controls.
+
 ## 1.1.1
 
 - A second copy of the daemon now refuses to start. It used to take over the control socket and add a duplicate output device.

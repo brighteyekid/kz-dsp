@@ -73,8 +73,9 @@ pub struct DspConfig {
 fn default_sample_rate() -> u32 {
     48_000
 }
+/// `PipeWire`'s own default. At 256, browsers miss the deadline and audio drops out.
 fn default_quantum() -> u32 {
-    256
+    1024
 }
 
 /// Biquad filter type.
@@ -381,7 +382,7 @@ impl DspConfig {
     pub fn kz_castor_default() -> Self {
         Self {
             sample_rate: 48_000,
-            quantum: 256,
+            quantum: default_quantum(),
             output_gain_db: -3.0,
             crossfeed: CrossfeedConfig::default(),
             spatial: SpatialConfig {

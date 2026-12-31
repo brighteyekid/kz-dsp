@@ -1,8 +1,8 @@
 [package]
 name = "iem-ui"
-version = "1.1.1"
+version = "1.2.0"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.95"
 license = "MIT"
 
 [[bin]]
@@ -13,14 +13,14 @@ path = "src/main.rs"
 iem-common = { path = "../iem-common" }
 
 # egui / eframe retained-mode GUI
-eframe = { version = "0.29", default-features = false, features = [
+eframe = { version = "0.36", default-features = false, features = [
     "accesskit",
     "default_fonts",
     "glow",              # OpenGL backend — minimal GPU overhead
     "persistence",
 ] }
-egui = "0.29"
-egui_plot = "0.29"      # frequency response plot
+egui = "0.36"
+egui_plot = "0.37"      # frequency response plot
 
 # Async IPC client
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "macros"] }

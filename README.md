@@ -16,7 +16,7 @@ Build it on Ubuntu 24.04, or download a [ready-made build](https://github.com/br
 
 ```bash
 sudo apt install -y git curl build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev
-curl -sSf https://sh.rustup.rs | sh -s -- -y && . "$HOME/.cargo/env"   # skip if you have Rust 1.88+
+curl -sSf https://sh.rustup.rs | sh -s -- -y && . "$HOME/.cargo/env"   # skip if you have Rust 1.95+
 
 git clone https://github.com/brighteyekid/kz-dsp.git
 cd kz-dsp

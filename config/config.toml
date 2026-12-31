@@ -3,7 +3,7 @@
 # Same values as the built-in default preset (checked by a test).
 
 sample_rate = 48000
-quantum     = 256         # requested PipeWire block size in frames
+quantum     = 1024        # requested PipeWire block size in frames
 output_gain_db = -3.0     # headroom guard; compensates for PEQ boosts
 
 # ---------------------------------------------------------------------------

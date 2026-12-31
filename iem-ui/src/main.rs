@@ -12,7 +12,7 @@ mod widgets;
 use std::sync::{Arc, Mutex};
 
 use eframe::{egui, NativeOptions};
-use egui::{Color32, FontId, RichText, Rounding, Stroke, Vec2};
+use egui::{Color32, CornerRadius, FontId, RichText, Stroke, Vec2};
 use iem_common::{DspConfig, FilterType, SpatialMode};
 use tokio::runtime::Runtime;
 use tracing::warn;
@@ -109,7 +109,8 @@ fn setup_fonts(ctx: &egui::Context) {
 }
 
 fn setup_visuals(ctx: &egui::Context) {
-    let mut style = (*ctx.style()).clone();
+    // One theme, whatever the desktop uses.
+    ctx.set_theme(egui::Theme::Dark);
     let mut visuals = egui::Visuals::dark();
 
     // Background: deep charcoal
@@ -133,18 +134,18 @@ fn setup_visuals(ctx: &egui::Context) {
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, Color32::from_rgb(0xE0, 0xE4, 0xFF));
     visuals.widgets.active.fg_stroke = Stroke::new(2.0_f32, Color32::WHITE);
 
-    visuals.widgets.noninteractive.rounding = Rounding::same(6.0);
-    visuals.widgets.inactive.rounding = Rounding::same(6.0);
-    visuals.widgets.hovered.rounding = Rounding::same(6.0);
-    visuals.widgets.active.rounding = Rounding::same(6.0);
-    visuals.window_rounding = Rounding::same(10.0);
+    visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
+    visuals.widgets.active.corner_radius = CornerRadius::same(6);
+    visuals.window_corner_radius = CornerRadius::same(10);
 
     ctx.set_visuals(visuals);
 
-    // Spacing
-    style.spacing.item_spacing = Vec2::new(8.0, 6.0);
-    style.spacing.button_padding = Vec2::new(12.0, 6.0);
-    ctx.set_style(style);
+    ctx.global_style_mut(|style| {
+        style.spacing.item_spacing = Vec2::new(8.0, 6.0);
+        style.spacing.button_padding = Vec2::new(12.0, 6.0);
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -152,23 +153,23 @@ fn setup_visuals(ctx: &egui::Context) {
 // ---------------------------------------------------------------------------
 
 impl eframe::App for IemApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        egui::TopBottomPanel::top("header").show(ctx, |ui| {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        egui::Panel::top("header").show(ui, |ui| {
             render_header(ui, self);
         });
 
-        egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
+        egui::Panel::bottom("status_bar").show(ui, |ui| {
             render_status_bar(ui, self);
         });
 
-        egui::SidePanel::left("band_list")
-            .min_width(160.0)
+        egui::Panel::left("band_list")
+            .min_size(160.0)
             .resizable(false)
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 render_band_list(ui, self);
             });
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| render_main_panel(ui, self));
         });
     }
@@ -249,7 +250,7 @@ fn render_band_list(ui: &mut egui::Ui, app: &mut IemApp) {
                 changed = true;
             }
             let selected = app.selected_band == i;
-            let btn = egui::SelectableLabel::new(
+            let btn = egui::Button::selectable(
                 selected,
                 RichText::new(&label).font(FontId::monospace(11.5)),
             );
@@ -506,7 +507,7 @@ fn main() -> eframe::Result<()> {
     let options = NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("KZ Castor DSP — iem-ui")
-            .with_inner_size([900.0, 640.0])
+            .with_inner_size([900.0, 680.0])
             .with_min_inner_size([700.0, 500.0])
             .with_icon(egui::viewport::IconData::default()),
         ..Default::default()
