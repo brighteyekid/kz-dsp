@@ -12,7 +12,7 @@ In `iem-dspd`, the `process_stereo_block` function is strictly bounded.
 *   **Bad numbers:** Parameters are clamped before any coefficient is computed. Every feedback path zeroes NaN, infinities, runaway values and denormals, and the output is limited to +12 dBFS.
 
 ## 2. PipeWire Integration
-PipeWire represents modern Linux audio. Instead of using ALSA directly, we use the `libpipewire` bindings via the `pw` module.
+We use the `libpipewire` bindings via the `pw` module.
 *   The daemon creates a virtual sink, `iem-dspd`, that applications (like browsers or Spotify) output to.
 *   The daemon applies the DSP chain.
 *   A second stream, `iem-dspd.output`, plays the result into the default hardware sink in the same cycle. Both streams share a `node.link-group`, so the session manager never routes the output back into our own sink.
