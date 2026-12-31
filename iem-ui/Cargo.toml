@@ -20,7 +20,7 @@ eframe = { version = "0.29", default-features = false, features = [
     "persistence",
 ] }
 egui = "0.29"
-egui_plot = "0.29"      # frequency response plot
+egui_plot = "0.37"      # frequency response plot
 
 # Async IPC client
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "macros"] }
