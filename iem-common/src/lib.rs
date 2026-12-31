@@ -143,7 +143,7 @@ impl PeqBand {
 /// BS2B (Bauer stereophonic-to-binaural) crossfeed parameters.
 ///
 /// Active when `spatial.mode` is `crossfeed`. Unknown keys are allowed here because
-/// config files from 0.1.0 carry an `enabled` key that no longer has a meaning.
+/// config files from 1.0 carry an `enabled` key that no longer has a meaning.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CrossfeedConfig {

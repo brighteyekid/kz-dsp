@@ -2,7 +2,7 @@ use iem_common::*;
 
 const SHIPPED: &str = include_str!("../../config/config.toml");
 
-/// The config file shipped with 0.1.0, reduced to one band: no `[spatial]` section,
+/// The config file shipped with 1.0, reduced to one band: no `[spatial]` section,
 /// and a crossfeed `enabled` key.
 const V0_1_0: &str = r#"
 sample_rate = 48000

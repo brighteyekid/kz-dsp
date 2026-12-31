@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.2.0
+## 1.1.0
 
 ### Fixed
 
-- The daemon now plays processed audio into your output device. 0.1.0 had no output.
+- The daemon now plays processed audio into your output device. 1.0 had no output.
 - Changes made in the control panel now reach the daemon.
 - The project builds again: the default preset was missing `head_yaw_deg`.
 - Settings changes and head tracking no longer reset the filters, which clicked.
@@ -22,6 +22,6 @@
 
 - Tests, continuous integration, a new website and guide.
 
-## 0.1.0
+## 1.0
 
 First version.
