@@ -13,7 +13,7 @@ path = "src/main.rs"
 iem-common = { path = "../iem-common" }
 
 # egui / eframe retained-mode GUI
-eframe = { version = "0.29", default-features = false, features = [
+eframe = { version = "0.36", default-features = false, features = [
     "accesskit",
     "default_fonts",
     "glow",              # OpenGL backend — minimal GPU overhead
