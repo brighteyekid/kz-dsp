@@ -1,6 +1,6 @@
 [Unit]
 Description=KZ Castor IEM DSP Daemon (iem-dspd)
-Documentation=https://github.com/you/iem-dspd
+Documentation=https://github.com/brighteyekid/kz-dsp
 After=pipewire.service pipewire-pulse.service
 BindsTo=pipewire.service
 PartOf=graphical-session.target
@@ -11,8 +11,8 @@ ExecStart=%h/.cargo/bin/iem-dspd
 Restart=on-failure
 RestartSec=2
 
-# Real-time audio priority — handled by PipeWire's rtkit-daemon.
-# LimitRTPRIO/NICE are advisory; actual RT scheduling is granted by rtkit.
+# PipeWire asks for real-time priority itself (directly within these limits, or
+# through rtkit).
 LimitRTPRIO=95
 LimitNICE=-20
 LimitMEMLOCK=infinity
@@ -21,8 +21,11 @@ LimitMEMLOCK=infinity
 NoNewPrivileges=false
 ProtectSystem=strict
 ProtectHome=no
-ReadWritePaths=%h/.config/iem-dspd /tmp
-PrivateTmp=false
+# Creates ~/.config/iem-dspd and makes it writable.
+ConfigurationDirectory=iem-dspd
+# The control socket.
+ReadWritePaths=%t
+PrivateTmp=true
 
 # Logging
 StandardOutput=journal

@@ -32,34 +32,70 @@ fn biquad_magnitude_db(
 
     let (b0, b1, b2, a0, a1, a2) = match kind {
         FilterType::Peaking => (
-            1.0 + alpha * a, -2.0 * cos_w0, 1.0 - alpha * a,
-            1.0 + alpha / a, -2.0 * cos_w0, 1.0 - alpha / a,
+            1.0 + alpha * a,
+            -2.0 * cos_w0,
+            1.0 - alpha * a,
+            1.0 + alpha / a,
+            -2.0 * cos_w0,
+            1.0 - alpha / a,
         ),
         FilterType::LowShelf => {
-            let ap1 = a + 1.0; let am1 = a - 1.0; let sq = 2.0 * a.sqrt() * alpha;
-            (a*(ap1-am1*cos_w0+sq), 2.0*a*(am1-ap1*cos_w0), a*(ap1-am1*cos_w0-sq),
-             ap1+am1*cos_w0+sq, -2.0*(am1+ap1*cos_w0), ap1+am1*cos_w0-sq)
+            let ap1 = a + 1.0;
+            let am1 = a - 1.0;
+            let sq = 2.0 * a.sqrt() * alpha;
+            (
+                a * (ap1 - am1 * cos_w0 + sq),
+                2.0 * a * (am1 - ap1 * cos_w0),
+                a * (ap1 - am1 * cos_w0 - sq),
+                ap1 + am1 * cos_w0 + sq,
+                -2.0 * (am1 + ap1 * cos_w0),
+                ap1 + am1 * cos_w0 - sq,
+            )
         }
         FilterType::HighShelf => {
-            let ap1 = a + 1.0; let am1 = a - 1.0; let sq = 2.0 * a.sqrt() * alpha;
-            (a*(ap1+am1*cos_w0+sq), -2.0*a*(am1+ap1*cos_w0), a*(ap1+am1*cos_w0-sq),
-             ap1-am1*cos_w0+sq, 2.0*(am1-ap1*cos_w0), ap1-am1*cos_w0-sq)
+            let ap1 = a + 1.0;
+            let am1 = a - 1.0;
+            let sq = 2.0 * a.sqrt() * alpha;
+            (
+                a * (ap1 + am1 * cos_w0 + sq),
+                -2.0 * a * (am1 + ap1 * cos_w0),
+                a * (ap1 + am1 * cos_w0 - sq),
+                ap1 - am1 * cos_w0 + sq,
+                2.0 * (am1 - ap1 * cos_w0),
+                ap1 - am1 * cos_w0 - sq,
+            )
         }
         FilterType::LowPass => (
-            (1.0-cos_w0)/2.0, 1.0-cos_w0, (1.0-cos_w0)/2.0,
-            1.0+alpha, -2.0*cos_w0, 1.0-alpha,
+            (1.0 - cos_w0) / 2.0,
+            1.0 - cos_w0,
+            (1.0 - cos_w0) / 2.0,
+            1.0 + alpha,
+            -2.0 * cos_w0,
+            1.0 - alpha,
         ),
         FilterType::HighPass => (
-            (1.0+cos_w0)/2.0, -(1.0+cos_w0), (1.0+cos_w0)/2.0,
-            1.0+alpha, -2.0*cos_w0, 1.0-alpha,
+            (1.0 + cos_w0) / 2.0,
+            -(1.0 + cos_w0),
+            (1.0 + cos_w0) / 2.0,
+            1.0 + alpha,
+            -2.0 * cos_w0,
+            1.0 - alpha,
         ),
         FilterType::Notch => (
-            1.0, -2.0*cos_w0, 1.0,
-            1.0+alpha, -2.0*cos_w0, 1.0-alpha,
+            1.0,
+            -2.0 * cos_w0,
+            1.0,
+            1.0 + alpha,
+            -2.0 * cos_w0,
+            1.0 - alpha,
         ),
         FilterType::AllPass => (
-            1.0-alpha, -2.0*cos_w0, 1.0+alpha,
-            1.0+alpha, -2.0*cos_w0, 1.0-alpha,
+            1.0 - alpha,
+            -2.0 * cos_w0,
+            1.0 + alpha,
+            1.0 + alpha,
+            -2.0 * cos_w0,
+            1.0 - alpha,
         ),
     };
 
@@ -115,7 +151,7 @@ pub fn show(ui: &mut egui::Ui, cfg: &DspConfig) {
 
     let combined = Line::new(PlotPoints::from(points))
         .color(Color32::from_rgb(0x5E, 0xEA, 0xD4)) // teal
-        .stroke(Stroke::new(2.0, Color32::from_rgb(0x5E, 0xEA, 0xD4)))
+        .stroke(Stroke::new(2.0_f32, Color32::from_rgb(0x5E, 0xEA, 0xD4)))
         .name("Combined");
 
     // Per-band individual curves (dim)
@@ -135,7 +171,10 @@ pub fn show(ui: &mut egui::Ui, cfg: &DspConfig) {
                 .collect();
             Line::new(PlotPoints::from(pts))
                 .color(Color32::from_rgba_premultiplied(180, 180, 255, 60))
-                .stroke(Stroke::new(1.0, Color32::from_rgba_premultiplied(180, 180, 255, 60)))
+                .stroke(Stroke::new(
+                    1.0_f32,
+                    Color32::from_rgba_premultiplied(180, 180, 255, 60),
+                ))
         })
         .collect();
 

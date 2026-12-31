@@ -11,7 +11,7 @@
 //!       • Crossfeed → BS2B loudspeaker crossfeed simulation
 //!       • Hrtf      → Woodworth spherical-head binaural model
 //!   ↓
-//!   [3] Output gain (linear scalar)
+//!   [3] Output gain and safety limit
 //!   ↓
 //! Output (interleaved stereo f32, same buffer)
 //! ```
@@ -20,20 +20,22 @@
 
 use std::sync::Arc;
 
-use arc_swap::ArcSwap;
-use iem_common::{DspConfig, SpatialMode};
+use arc_swap::Guard;
+use iem_common::{DspConfig, PeqBand, SpatialMode, MAX_PEQ_BANDS};
 
-use super::biquad::BiquadFilter;
-use super::crossfeed::CrossfeedProcessor;
-use super::hrtf::HrtfProcessor;
+use super::{biquad::BiquadFilter, crossfeed::CrossfeedProcessor, flush, hrtf::HrtfProcessor};
+use crate::state::SharedState;
 
-const MAX_BANDS: usize = 10;
+/// Hard limit on output samples (+12 dBFS). Float audio may pass 1.0 and be turned
+/// down later in the graph, so this only catches runaway values.
+pub const OUTPUT_LIMIT: f32 = 4.0;
 
 pub struct DspEngine {
-    sample_rate: f32,
+    /// Fixed for the life of the engine: the PipeWire stream is negotiated once.
+    fs: f32,
 
-    peq_l: [BiquadFilter; MAX_BANDS],
-    peq_r: [BiquadFilter; MAX_BANDS],
+    peq_l: [BiquadFilter; MAX_PEQ_BANDS],
+    peq_r: [BiquadFilter; MAX_PEQ_BANDS],
     active_bands: usize,
 
     output_gain: f32,
@@ -43,106 +45,82 @@ pub struct DspEngine {
     /// HRTF binaural model (active when mode == Hrtf).
     hrtf: HrtfProcessor,
 
-    /// Currently active spatial mode — cached to avoid re-reading config.
-    spatial_mode: SpatialMode,
-
-    config: Arc<ArcSwap<DspConfig>>,
-    last_config_ptr: *const DspConfig,
+    state: Arc<SharedState>,
+    /// The config the fields above were computed from.
+    applied: Arc<DspConfig>,
 }
 
-unsafe impl Send for DspEngine {}
-
 impl DspEngine {
-    pub fn new(cfg: Arc<ArcSwap<DspConfig>>) -> Self {
-        let owned = cfg.load_full();
-        let fs = owned.sample_rate as f32;
+    pub fn new(state: Arc<SharedState>) -> Self {
+        let cfg = Guard::into_inner(state.load());
+        let fs = cfg.sample_rate as f32;
 
         let mut engine = Self {
-            sample_rate: fs,
-            peq_l: [BiquadFilter::identity(); MAX_BANDS],
-            peq_r: [BiquadFilter::identity(); MAX_BANDS],
+            fs,
+            peq_l: [BiquadFilter::identity(); MAX_PEQ_BANDS],
+            peq_r: [BiquadFilter::identity(); MAX_PEQ_BANDS],
             active_bands: 0,
             output_gain: 1.0,
-            crossfeed:    CrossfeedProcessor::new(&owned.crossfeed, fs),
-            hrtf:         HrtfProcessor::new(&owned.spatial, fs),
-            spatial_mode: owned.spatial.mode,
-            last_config_ptr: Arc::as_ptr(&owned),
-            config: cfg,
+            crossfeed: CrossfeedProcessor::new(&cfg.crossfeed, fs),
+            hrtf: HrtfProcessor::new(&cfg.spatial.hrtf, fs),
+            applied: Arc::clone(&cfg),
+            state,
         };
-        engine.apply_config(&owned);
+        engine.apply_config(&cfg);
         engine
     }
 
     fn apply_config(&mut self, cfg: &DspConfig) {
-        let fs = cfg.sample_rate as f32;
-        self.sample_rate = fs;
-
-        let n = cfg.peq.len().min(MAX_BANDS);
-        self.active_bands = n;
-
-        for i in 0..n {
-            self.peq_l[i] = BiquadFilter::from_band(&cfg.peq[i], fs);
-            self.peq_r[i] = BiquadFilter::from_band(&cfg.peq[i], fs);
-        }
-        for i in n..MAX_BANDS {
-            self.peq_l[i] = BiquadFilter::identity();
-            self.peq_r[i] = BiquadFilter::identity();
+        self.active_bands = cfg.peq.len().min(MAX_PEQ_BANDS);
+        let off = PeqBand {
+            enabled: false,
+            ..PeqBand::default()
+        };
+        let bands = cfg.peq.iter().chain(std::iter::repeat(&off));
+        for ((l, r), band) in self.peq_l.iter_mut().zip(&mut self.peq_r).zip(bands) {
+            l.set_band(band, self.fs);
+            r.set_band(band, self.fs);
         }
 
-        self.output_gain  = 10_f32.powf(cfg.output_gain_db / 20.0);
-        self.crossfeed.update(&cfg.crossfeed, fs);
-        self.hrtf.update(&cfg.spatial, fs);
-        self.spatial_mode = cfg.spatial.mode;
+        self.output_gain = 10_f32.powf(cfg.output_gain_db / 20.0);
+        self.crossfeed.update(&cfg.crossfeed, self.fs);
+        self.hrtf.update(&cfg.spatial.hrtf);
     }
 
-    #[inline]
+    /// Process interleaved stereo in place. Runs on the audio thread.
     pub fn process_block(&mut self, buf: &mut [f32]) {
         // ── 0. Lock-free config update check ──────────────────────────────────
-        {
-            let owned = self.config.load_full();
-            let new_ptr = Arc::as_ptr(&owned);
-            if new_ptr != self.last_config_ptr {
-                self.apply_config(&owned);
-                self.last_config_ptr = new_ptr;
-            }
+        let latest = self.state.load();
+        if !Arc::ptr_eq(&latest, &self.applied) {
+            let latest = Guard::into_inner(latest);
+            self.apply_config(&latest);
+            // `SharedState` still holds the old config, so this drop never frees memory.
+            self.applied = latest;
         }
+        self.hrtf.set_head_yaw(self.state.head_yaw());
 
-        let n    = self.active_bands;
-        let gain = self.output_gain;
-
-        // ── 1. 10-band PEQ (both channels, per-frame) ─────────────────────────
-        let mut i = 0;
-        while i < buf.len() {
-            let mut l = buf[i];
-            let mut r = buf[i + 1];
-
-            for k in 0..n {
-                // SAFETY: k < MAX_BANDS guaranteed by apply_config.
-                l = unsafe { self.peq_l.get_unchecked_mut(k).process_sample(l) };
-                r = unsafe { self.peq_r.get_unchecked_mut(k).process_sample(r) };
+        // ── 1. PEQ (both channels, per-frame) ─────────────────────────────────
+        let n = self.active_bands;
+        for frame in buf.as_chunks_mut::<2>().0 {
+            let (mut l, mut r) = (flush(frame[0]), flush(frame[1]));
+            for (fl, fr) in self.peq_l[..n].iter_mut().zip(&mut self.peq_r[..n]) {
+                l = fl.process_sample(l);
+                r = fr.process_sample(r);
             }
-
-            buf[i]     = l;
-            buf[i + 1] = r;
-            i += 2;
+            frame[0] = l;
+            frame[1] = r;
         }
 
         // ── 2. Spatial processing ─────────────────────────────────────────────
-        match self.spatial_mode {
+        match self.applied.spatial.mode {
             SpatialMode::Off => { /* passthrough */ }
-            SpatialMode::Crossfeed => {
-                self.crossfeed.process_stereo_block(buf);
-            }
-            SpatialMode::Hrtf => {
-                self.hrtf.process_stereo_block(buf);
-            }
+            SpatialMode::Crossfeed => self.crossfeed.process_stereo_block(buf),
+            SpatialMode::Hrtf => self.hrtf.process_stereo_block(buf),
         }
 
-        // ── 3. Output gain ────────────────────────────────────────────────────
-        if (gain - 1.0).abs() > 1e-6 {
-            for s in buf.iter_mut() {
-                *s *= gain;
-            }
+        // ── 3. Output gain and safety limit ───────────────────────────────────
+        for s in buf.iter_mut() {
+            *s = flush(*s * self.output_gain).clamp(-OUTPUT_LIMIT, OUTPUT_LIMIT);
         }
     }
 }
