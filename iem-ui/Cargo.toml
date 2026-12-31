@@ -19,7 +19,7 @@ eframe = { version = "0.29", default-features = false, features = [
     "glow",              # OpenGL backend — minimal GPU overhead
     "persistence",
 ] }
-egui = "0.29"
+egui = "0.36"
 egui_plot = "0.29"      # frequency response plot
 
 # Async IPC client
