@@ -50,3 +50,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked --release --workspace
+      - name: Open the control panel on Wayland and X11
+        run: |
+          sudo apt-get install -y --no-install-recommends weston xvfb xauth libgl1-mesa-dri libgl1 libegl1 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
+          .github/open-window.sh target/release/iem-ui
