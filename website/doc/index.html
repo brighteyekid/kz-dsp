@@ -72,6 +72,11 @@ journalctl --user -u iem-dspd -n 30</code></pre></div>
 <p>If it's running, choose your earphones as the output device, then choose KZ Castor DSP again.</p>
 <h3>The control panel says "Daemon offline"</h3><p>Start the service with <code>systemctl --user start iem-dspd</code>, then reopen the control panel. After an upgrade from 1.0, reinstall the service file too: the control socket moved from <code>/tmp</code> to <code>$XDG_RUNTIME_DIR</code>.</p>
 <h3>Crackling</h3><p>Set <code>quantum = 1024</code> in the configuration file and restart the daemon. Files from before 1.2 still say 256.</p>
+<p>PipeWire uses the smallest block any app asks for, so a browser can still lower it. To set a minimum for everything, create <code>~/.config/pipewire/pipewire.conf.d/10-min-quantum.conf</code>:</p>
+<div class="code"><pre><code>context.properties = {
+    default.clock.min-quantum = 1024
+}</code></pre></div>
+<p>Then log out and back in. This adds up to about 20 ms of delay to all audio.</p>
 <h3>Distortion on loud music</h3><p>Lower the output gain. EQ boosts and the 3D effect both add level.</p>
 <h3>Spatial audio does nothing</h3><p>Config files from 1.0 have no spatial section, so the mode starts as Off. Choose HRTF 3D in the control panel.</p>
 <h2 id="protocol">Control it from a script</h2>
