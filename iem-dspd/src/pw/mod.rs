@@ -1,204 +1,335 @@
-//! `pw/mod.rs` — PipeWire virtual DSP loopback: capture (virtual sink) → DSP → playback.
+//! `pw/mod.rs` — PipeWire plumbing: virtual sink → DSP → hardware sink.
 //!
-//! # Architecture
+//! Two streams share one data thread, the way PipeWire's own filter-chain module does:
 //!
-//! `pipewire-rs 0.10` exposes `pw_stream` but not `pw_filter`.
-//! We use a **single bidirectional approach**: one stream as Input (virtual
-//! sink), process audio in its `process` callback, then push the DSP output
-//! into a second stream's buffer (Output, connected to the hardware sink).
+//! - `iem-dspd` is an `Audio/Sink` that applications play into.
+//! - `iem-dspd.output` plays the processed audio into the default hardware sink.
 //!
-//! For maximum simplicity and correctness in the first version, we use a
-//! **single capture stream** with `CAPTURE_SINK` set, so PipeWire gives us
-//! mixed audio from all applications, processes it, then exposes it on the
-//! **same node** as monitor ports.  A second `Output` stream drains the
-//! monitor.
-//!
-//! In practice: the user points their application at "iem-dspd" in
-//! PulseAudio/PipeWire settings or via `pw-link`.
+//! The sink's callback runs each block through the DSP into an output buffer, then
+//! triggers the output stream to send it in the same cycle. Both carry the same `node.link-group`, which tells the
+//! session manager never to connect the output back to our own sink, even when that
+//! sink is the system default.
 //!
 //! # Real-time safety
 //!
-//! All allocation happens at setup. The `process` closure holds only:
-//! - `DspEngine` (stack-resident biquad state + ArcSwap ref)
-//! - `Vec<f32>` scratch (pre-allocated `MAX_FRAMES * 2`)
-//! - An `AtomicBool` for one-shot RT priority elevation
+//! All allocation happens at setup. PipeWire gives its data thread real-time priority
+//! (through its `client-rt.conf`), so nothing here changes thread priority.
 
-use std::{
-    mem,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::sync::Arc;
 
-use arc_swap::ArcSwap;
-use iem_common::DspConfig;
+use anyhow::Context as _;
 use pipewire as pw;
 use pw::properties::properties;
 use pw::spa;
-use pw::spa::param::format::{MediaSubtype, MediaType};
-use pw::spa::param::audio::{AudioFormat, AudioInfoRaw};
-use pw::spa::pod::Pod;
-use pw::stream::{StreamBox, StreamFlags};
-use thread_priority::{set_current_thread_priority, ThreadPriority};
-use tracing::{info, warn};
+use pw::spa::buffer::Data;
+use pw::spa::param::audio::{AudioFormat, AudioInfoRaw, MAX_CHANNELS};
+use pw::spa::pod::{ChoiceValue, Pod, Property, Value};
+use pw::spa::utils::{Choice, ChoiceEnum, ChoiceFlags};
+use pw::stream::{StreamFlags, StreamRc};
+use tracing::{error, info};
 
-use crate::dsp::DspEngine;
+use crate::{dsp::DspEngine, state::SharedState};
 
-/// Pre-allocated scratch: supports up to 2048 frames × 2 channels.
-const MAX_FRAMES: usize = 2048;
+const SAMPLE_BYTES: usize = std::mem::size_of::<f32>();
+const FRAME_BYTES: usize = 2 * SAMPLE_BYTES;
 
-pub fn run_pipewire_main_loop(cfg: Arc<ArcSwap<DspConfig>>) {
+/// Samples processed at a time. Larger PipeWire blocks are split.
+const SCRATCH_SAMPLES: usize = 4096;
+
+const LINK_GROUP: &str = "iem-dspd";
+
+pub fn run_pipewire_main_loop(state: Arc<SharedState>) -> anyhow::Result<()> {
     pw::init();
 
-    let main_loop = pw::main_loop::MainLoopRc::new(None).expect("PW MainLoop");
-    let context   = pw::context::ContextRc::new(&main_loop, None).expect("PW Context");
-    let core      = context.connect_rc(None).expect("PW Core");
+    let main_loop = pw::main_loop::MainLoopRc::new(None).context("creating PipeWire loop")?;
+    let context = pw::context::ContextRc::new(
+        &main_loop,
+        Some(properties! { *pw::keys::CONFIG_NAME => "client-rt.conf" }),
+    )
+    .context("creating PipeWire context")?;
+    let core = context.connect_rc(None).context("connecting to PipeWire")?;
 
-    let snap  = cfg.load_full();
-    let fs    = snap.sample_rate;
-    let q     = snap.quantum;
-    drop(snap);
-
-    // ── Build format pod (F32LE stereo) ────────────────────────────────────
-    let format_pod_bytes = {
-        let mut info = AudioInfoRaw::new();
-        info.set_format(AudioFormat::F32LE);
-        info.set_rate(fs);
-        info.set_channels(2);
-        // Serialize to SPA POD
-        let obj = pw::spa::pod::Object {
-            type_: pw::spa::utils::SpaTypes::ObjectParamFormat.as_raw(),
-            id:    pw::spa::param::ParamType::EnumFormat.as_raw(),
-            properties: info.into(),
-        };
-        pw::spa::pod::serialize::PodSerializer::serialize(
-            std::io::Cursor::new(Vec::new()),
-            &pw::spa::pod::Value::Object(obj),
+    let (fs, latency) = {
+        let cfg = state.load();
+        (
+            cfg.sample_rate,
+            format!("{}/{}", cfg.quantum, cfg.sample_rate),
         )
-        .expect("pod serialise")
-        .0
-        .into_inner()
     };
 
-    // ── DSP engine ─────────────────────────────────────────────────────────
-    let mut engine  = DspEngine::new(Arc::clone(&cfg));
-    let mut scratch = vec![0.0f32; MAX_FRAMES * 2];
+    let capture = StreamRc::new(
+        core.clone(),
+        "iem-dspd",
+        properties! {
+            *pw::keys::MEDIA_TYPE       => "Audio",
+            *pw::keys::MEDIA_CATEGORY   => "Capture",
+            *pw::keys::MEDIA_ROLE       => "DSP",
+            *pw::keys::MEDIA_CLASS      => "Audio/Sink",
+            *pw::keys::NODE_NAME        => "iem-dspd",
+            *pw::keys::NODE_NICK        => "KZ Castor DSP",
+            *pw::keys::NODE_DESCRIPTION => "KZ Castor DSP",
+            *pw::keys::NODE_VIRTUAL     => "true",
+            *pw::keys::NODE_GROUP       => LINK_GROUP,
+            *pw::keys::NODE_LINK_GROUP  => LINK_GROUP,
+            *pw::keys::NODE_LATENCY     => latency.clone(),
+        },
+    )
+    .context("creating sink stream")?;
 
-    static RT_SET: AtomicBool = AtomicBool::new(false);
+    let playback = StreamRc::new(
+        core,
+        "iem-dspd.output",
+        properties! {
+            *pw::keys::MEDIA_TYPE       => "Audio",
+            *pw::keys::MEDIA_CATEGORY   => "Playback",
+            *pw::keys::MEDIA_ROLE       => "DSP",
+            *pw::keys::NODE_NAME        => "iem-dspd.output",
+            *pw::keys::NODE_DESCRIPTION => "KZ Castor DSP output",
+            // Lets the hardware sink suspend while nothing plays into us.
+            *pw::keys::NODE_PASSIVE     => "true",
+            *pw::keys::NODE_VIRTUAL     => "true",
+            *pw::keys::NODE_GROUP       => LINK_GROUP,
+            *pw::keys::NODE_LINK_GROUP  => LINK_GROUP,
+            *pw::keys::NODE_LATENCY     => latency,
+        },
+    )
+    .context("creating output stream")?;
 
-    // ── Virtual Sink stream (Input direction = apps write into it) ─────────
-    //
-    // Node properties that make PipeWire advertise this as an audio sink:
-    //   MEDIA_CLASS = "Audio/Sink"
-    //   MEDIA_CATEGORY = "Capture"
-    //   STREAM_CAPTURE_SINK = "true"   ← captures from the sink monitor
-    let sink_props = properties! {
-        *pw::keys::MEDIA_TYPE       => "Audio",
-        *pw::keys::MEDIA_CATEGORY   => "Capture",
-        *pw::keys::MEDIA_ROLE       => "DSP",
-        *pw::keys::MEDIA_CLASS      => "Audio/Sink",
-        *pw::keys::NODE_NAME        => "iem-dspd",
-        *pw::keys::NODE_NICK        => "KZ Castor DSP",
-        *pw::keys::NODE_DESCRIPTION => "KZ Castor IEM 10-band PEQ + BS2B",
-        *pw::keys::NODE_VIRTUAL     => "true",
-        // Latency hint (frames/rate)
-        *pw::keys::NODE_LATENCY     => format!("{q}/{fs}"),
-    };
-
-    let sink_stream = StreamBox::new(&core, "iem-dspd", sink_props)
-        .expect("sink stream");
-
-    // ── Capture process callback ───────────────────────────────────────────
-    let _sink_listener = sink_stream
+    // `process` runs on PipeWire's data thread. It uses `output` by reference only and
+    // never touches its non-atomic reference count.
+    let output = playback.clone();
+    let mut engine = DspEngine::new(state);
+    let mut scratch = [0.0f32; SCRATCH_SAMPLES];
+    let _capture_listener = capture
         .add_local_listener_with_user_data(())
-        .state_changed(|_s, _, old, new| {
-            info!("iem-dspd stream: {old:?} → {new:?}");
-        })
-        .param_changed(|stream, _ud, id, param| {
-            let Some(param) = param else { return; };
-            if id != pw::spa::param::ParamType::Format.as_raw() { return; }
-            let Ok((mt, ms)) = pw::spa::param::format_utils::parse_format(param) else { return; };
-            if mt != MediaType::Audio || ms != MediaSubtype::Raw { return; }
-            let mut info = AudioInfoRaw::new();
-            let _ = info.parse(param);
-            info!("Format negotiated: {}Hz {}ch", info.rate(), info.channels());
-        })
-        .process(move |stream, _| {
-            // ── One-shot RT priority elevation ─────────────────────────
-            if !RT_SET.load(Ordering::Relaxed) {
-                match set_current_thread_priority(ThreadPriority::Max) {
-                    Ok(_)  => info!("RT thread: SCHED_FIFO elevated"),
-                    Err(e) => warn!("RT priority denied ({e:?}), running best-effort"),
+        .state_changed(|_, _, old, new| info!("sink stream: {old:?} → {new:?}"))
+        .process(move |capture, _| {
+            // Dropping a buffer hands it back to its stream.
+            while let Some(mut src) = capture.dequeue_buffer() {
+                if let Some(mut dst) = output.dequeue_buffer() {
+                    process_buffer(&mut engine, &mut scratch, src.datas_mut(), dst.datas_mut());
                 }
-                RT_SET.store(true, Ordering::Relaxed);
             }
-
-            // ── Dequeue PipeWire buffer ────────────────────────────────
-            let Some(mut buf) = stream.dequeue_buffer() else { return; };
-            let datas = buf.datas_mut();
-            if datas.is_empty() { return; }
-
-            let (n_bytes, offset) = {
-                let c = datas[0].chunk();
-                (c.size() as usize, c.offset() as usize)
-            };
-
-            // Interleaved stereo f32 — bytes / sizeof(f32) / 2 = frames
-            let n_samples = (n_bytes / mem::size_of::<f32>()).min(MAX_FRAMES * 2);
-            if n_samples == 0 { return; }
-
-            // ── Copy-in from PipeWire mapped memory ────────────────────
-            if let Some(raw) = datas[0].data() {
-                let src_f32: &[f32] = unsafe {
-                    std::slice::from_raw_parts(
-                        raw.as_ptr().add(offset) as *const f32,
-                        n_samples,
-                    )
-                };
-                scratch[..n_samples].copy_from_slice(src_f32);
-            } else {
-                return;
-            }
-
-            // ── ✦ DSP Engine: 10-band PEQ + BS2B crossfeed ✦ ──────────
-            engine.process_block(&mut scratch[..n_samples]);
-
-            // ── Write processed audio back into the PW buffer ──────────
-            // data() on &mut Data returns Option<&mut [u8]>
-            if let Some(raw) = datas[0].data() {
-                let dst_f32: &mut [f32] = unsafe {
-                    std::slice::from_raw_parts_mut(
-                        raw.as_mut_ptr().add(offset) as *mut f32,
-                        n_samples,
-                    )
-                };
-                dst_f32.copy_from_slice(&scratch[..n_samples]);
-            }
-
-            // Buffer is returned to PipeWire when `buf` is dropped.
+            // Every cycle, even without audio: the graph waits for the output node. This
+            // fails only while that node is still being set up.
+            let _ = output.trigger_process();
         })
         .register()
-        .expect("register sink listener");
+        .context("registering sink listener")?;
 
-    // ── Connect stream ─────────────────────────────────────────────────────
-    let format_pod = Pod::from_bytes(&format_pod_bytes).expect("format pod ref");
-    let mut params = [format_pod];
+    let buffers = output_buffers()?;
+    let _playback_listener = playback
+        .add_local_listener_with_user_data(())
+        .state_changed(|_, _, old, new| info!("output stream: {old:?} → {new:?}"))
+        .param_changed(move |playback, _, id, param| {
+            // Buffers are negotiated once the format is known.
+            if id == spa::param::ParamType::Format.as_raw() && param.is_some() {
+                let params =
+                    Pod::from_bytes(&buffers).map(|pod| playback.update_params(&mut [pod]));
+                if !matches!(params, Some(Ok(()))) {
+                    error!("Could not request output buffers: {params:?}");
+                }
+            }
+        })
+        .register()
+        .context("registering output listener")?;
 
-    sink_stream
+    let format = stereo_f32_format(fs)?;
+    let flags = StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS;
+    capture
         .connect(
             spa::utils::Direction::Input,
             None,
-            StreamFlags::AUTOCONNECT
-                | StreamFlags::MAP_BUFFERS
-                | StreamFlags::RT_PROCESS,
-            &mut params,
+            flags,
+            &mut [Pod::from_bytes(&format).context("building format")?],
         )
-        .expect("sink stream connect");
+        .context("connecting sink stream")?;
+    playback
+        .connect(
+            spa::utils::Direction::Output,
+            None,
+            flags | StreamFlags::TRIGGER,
+            &mut [Pod::from_bytes(&format).context("building format")?],
+        )
+        .context("connecting output stream")?;
 
-    info!("iem-dspd: virtual sink registered. PipeWire main loop running.");
+    info!("Virtual sink registered. PipeWire main loop running.");
     main_loop.run();
+    Ok(())
+}
 
-    // SAFETY: called once at program exit, all PW objects are dropped.
-    unsafe { pw::deinit(); }
+/// Process one buffer. An unusable input produces an empty output.
+fn process_buffer(
+    engine: &mut DspEngine,
+    scratch: &mut [f32; SCRATCH_SAMPLES],
+    src: &mut [Data],
+    dst: &mut [Data],
+) {
+    // Interleaved audio uses exactly one data block.
+    let ([src], [dst]) = (src, dst) else { return };
+    if dst.as_raw().chunk.is_null() {
+        return;
+    }
+    let written = match (filled_bytes(src), dst.data()) {
+        (Some(src), Some(dst)) => process_bytes(engine, scratch, src, dst),
+        _ => 0,
+    };
+    let chunk = dst.chunk_mut();
+    *chunk.offset_mut() = 0;
+    *chunk.stride_mut() = FRAME_BYTES as i32;
+    *chunk.size_mut() = written as u32;
+}
+
+/// The part of a buffer PipeWire says holds audio, checked against the real mapping.
+fn filled_bytes(data: &mut Data) -> Option<&[u8]> {
+    if data.as_raw().chunk.is_null() {
+        return None;
+    }
+    let (offset, size) = (data.chunk().offset() as usize, data.chunk().size() as usize);
+    let bytes = data.data()?.get(offset..)?;
+    Some(&bytes[..size.min(bytes.len())])
+}
+
+/// Run `src` (interleaved stereo `f32`, native endian) through the engine into `dst`.
+/// Returns the bytes written: whole frames that fit in both.
+fn process_bytes(
+    engine: &mut DspEngine,
+    scratch: &mut [f32; SCRATCH_SAMPLES],
+    src: &[u8],
+    dst: &mut [u8],
+) -> usize {
+    let len = src.len().min(dst.len()) / FRAME_BYTES * FRAME_BYTES;
+    let block = SCRATCH_SAMPLES * SAMPLE_BYTES;
+    for (src, dst) in src[..len].chunks(block).zip(dst[..len].chunks_mut(block)) {
+        let samples = &mut scratch[..src.len() / SAMPLE_BYTES];
+        // Converting through bytes needs no `unsafe` and no alignment guarantee.
+        for (sample, b) in samples.iter_mut().zip(src.as_chunks().0) {
+            *sample = f32::from_ne_bytes(*b);
+        }
+        engine.process_block(samples);
+        for (sample, b) in samples.iter().zip(dst.as_chunks_mut().0) {
+            *b = sample.to_ne_bytes();
+        }
+    }
+    len
+}
+
+/// Serialized stream format: 32-bit float, front left + front right.
+fn stereo_f32_format(rate: u32) -> anyhow::Result<Vec<u8>> {
+    let mut position = [0; MAX_CHANNELS];
+    position[0] = spa::sys::SPA_AUDIO_CHANNEL_FL;
+    position[1] = spa::sys::SPA_AUDIO_CHANNEL_FR;
+
+    let mut info = AudioInfoRaw::new();
+    info.set_format(if cfg!(target_endian = "little") {
+        AudioFormat::F32LE
+    } else {
+        AudioFormat::F32BE
+    });
+    info.set_rate(rate);
+    info.set_channels(2);
+    info.set_position(position);
+
+    serialize(spa::pod::Object {
+        type_: spa::utils::SpaTypes::ObjectParamFormat.as_raw(),
+        id: spa::param::ParamType::EnumFormat.as_raw(),
+        properties: info.into(),
+    })
+}
+
+/// Serialized buffer request for the output stream. PipeWire returns an output buffer
+/// only after the sink callback has filled the next one. With the single buffer it
+/// picks by default, every second block would be dropped.
+fn output_buffers() -> anyhow::Result<Vec<u8>> {
+    let count = Choice(
+        ChoiceFlags::empty(),
+        ChoiceEnum::Range {
+            default: 4,
+            min: 2,
+            max: 8,
+        },
+    );
+    serialize(spa::pod::Object {
+        type_: spa::utils::SpaTypes::ObjectParamBuffers.as_raw(),
+        id: spa::param::ParamType::Buffers.as_raw(),
+        properties: vec![Property::new(
+            spa::sys::SPA_PARAM_BUFFERS_buffers,
+            Value::Choice(ChoiceValue::Int(count)),
+        )],
+    })
+}
+
+fn serialize(object: spa::pod::Object) -> anyhow::Result<Vec<u8>> {
+    let (cursor, _) = spa::pod::serialize::PodSerializer::serialize(
+        std::io::Cursor::new(Vec::new()),
+        &Value::Object(object),
+    )
+    .context("serializing stream parameters")?;
+    Ok(cursor.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iem_common::DspConfig;
+
+    fn to_bytes(samples: &[f32]) -> Vec<u8> {
+        samples.iter().flat_map(|s| s.to_ne_bytes()).collect()
+    }
+
+    fn run(src: &[u8], dst_len: usize) -> (usize, Vec<u8>) {
+        let state = Arc::new(SharedState::new(DspConfig::default()));
+        let mut dst = vec![0xAA; dst_len];
+        let n = process_bytes(
+            &mut DspEngine::new(state),
+            &mut [0.0; SCRATCH_SAMPLES],
+            src,
+            &mut dst,
+        );
+        (n, dst)
+    }
+
+    #[test]
+    fn only_whole_frames_that_fit_are_written() {
+        let src = to_bytes(&[0.5; 64]);
+        for (src_len, dst_len, want) in [
+            (0, 256, 0),
+            (7, 256, 0),
+            (8, 256, 8),
+            (15, 256, 8),
+            (256, 256, 256),
+            (256, 100, 96),
+            (256, 0, 0),
+        ] {
+            let (n, dst) = run(&src[..src_len], dst_len);
+            assert_eq!(n, want, "src {src_len} dst {dst_len}");
+            assert!(dst[n..].iter().all(|&b| b == 0xAA), "wrote past the end");
+        }
+    }
+
+    #[test]
+    fn blocks_larger_than_the_scratch_buffer_are_fully_processed() {
+        let input: Vec<f32> = (0..3 * SCRATCH_SAMPLES)
+            .map(|i| (i as f32 * 0.01).sin())
+            .collect();
+        // Unaligned on purpose.
+        let mut src = vec![0u8];
+        src.extend(to_bytes(&input));
+        let (n, dst) = run(&src[1..], input.len() * SAMPLE_BYTES);
+        assert_eq!(n, input.len() * SAMPLE_BYTES);
+
+        let mut expected = input;
+        let state = Arc::new(SharedState::new(DspConfig::default()));
+        let mut engine = DspEngine::new(state);
+        for block in expected.chunks_mut(SCRATCH_SAMPLES) {
+            engine.process_block(block);
+        }
+        assert_eq!(dst, to_bytes(&expected));
+    }
+
+    #[test]
+    fn stream_parameters_are_valid_pods() {
+        assert!(Pod::from_bytes(&output_buffers().unwrap()).is_some());
+        assert!(Pod::from_bytes(&stereo_f32_format(48_000).unwrap()).is_some());
+    }
 }

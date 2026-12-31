@@ -1,8 +1,8 @@
 //! IPC client: async send/receive over UnixStream.
 
-use std::path::PathBuf;
-
-use iem_common::{encode_frame, parse_frame_len, DspConfig, IpcCommand, IpcResponse};
+use iem_common::{
+    encode_frame, parse_frame_len, socket_path, DspConfig, IpcCommand, IpcResponse, MAX_FRAME_LEN,
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
@@ -15,9 +15,10 @@ pub struct IpcClient {
 
 impl IpcClient {
     pub async fn connect() -> anyhow::Result<Self> {
-        let path = PathBuf::from("/tmp/iem-dspd.sock");
-        let stream = UnixStream::connect(&path).await?;
-        Ok(Self { stream: Mutex::new(stream) })
+        let stream = UnixStream::connect(socket_path()).await?;
+        Ok(Self {
+            stream: Mutex::new(stream),
+        })
     }
 
     pub async fn send(&self, cmd: &IpcCommand) -> anyhow::Result<IpcResponse> {
@@ -28,6 +29,10 @@ impl IpcClient {
         let mut header = [0u8; 4];
         stream.read_exact(&mut header).await?;
         let len = parse_frame_len(&header) as usize;
+        anyhow::ensure!(
+            len <= MAX_FRAME_LEN,
+            "daemon sent an oversized reply ({len} bytes)"
+        );
         let mut payload = vec![0u8; len];
         stream.read_exact(&mut payload).await?;
         Ok(serde_json::from_slice(&payload)?)
@@ -42,7 +47,9 @@ impl IpcClient {
     }
 
     pub async fn set_config(&self, cfg: &DspConfig) -> anyhow::Result<()> {
-        let cmd = IpcCommand::SetConfig { config: cfg.clone() };
+        let cmd = IpcCommand::SetConfig {
+            config: cfg.clone(),
+        };
         match self.send(&cmd).await? {
             IpcResponse::Ok => Ok(()),
             IpcResponse::Error { message } => anyhow::bail!("{message}"),

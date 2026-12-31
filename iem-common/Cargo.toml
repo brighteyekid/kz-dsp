@@ -2,8 +2,12 @@
 name = "iem-common"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.88"
+license = "MIT"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-toml = "0.8"
 serde_json = "1"
+
+[dev-dependencies]
+toml = "0.8"

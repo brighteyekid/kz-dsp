@@ -12,14 +12,10 @@ mod widgets;
 use std::sync::{Arc, Mutex};
 
 use eframe::{egui, NativeOptions};
-use egui::{
-    Color32, FontId, RichText, Rounding, Stroke, Vec2,
-};
+use egui::{Color32, FontId, RichText, Rounding, Stroke, Vec2};
 use iem_common::{DspConfig, FilterType, SpatialMode};
 use tokio::runtime::Runtime;
 use tracing::warn;
-
-
 
 use ipc::IpcClient;
 
@@ -40,18 +36,22 @@ struct IemApp {
     selected_band: usize,
 }
 
+/// Not `new_current_thread`: that only runs spawned tasks inside `block_on`, so edits
+/// would never reach the daemon.
+fn ipc_runtime() -> std::io::Result<Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .thread_name("iem-ipc")
+        .enable_all()
+        .build()
+}
+
 impl IemApp {
     fn new(cc: &eframe::CreationContext) -> Self {
         setup_fonts(&cc.egui_ctx);
         setup_visuals(&cc.egui_ctx);
 
-        let rt = Arc::new(
-            tokio::runtime::Builder::new_current_thread()
-                .thread_name("iem-ipc")
-                .enable_all()
-                .build()
-                .expect("tokio runtime"),
-        );
+        let rt = Arc::new(ipc_runtime().expect("tokio runtime"));
 
         let status: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
 
@@ -67,19 +67,26 @@ impl IemApp {
                 Ok((c, cfg)) => (Some(Arc::new(c)), cfg),
                 Err(e) => {
                     warn!("Could not connect to daemon: {e}. Showing defaults.");
-                    *status_ref.lock().unwrap() =
-                        Some(format!("⚠ Daemon offline: {e}"));
+                    *status_ref.lock().unwrap() = Some(format!("⚠ Daemon offline: {e}"));
                     (None, DspConfig::kz_castor_default())
                 }
             }
         };
 
-        Self { config, client, rt, status, selected_band: 0 }
+        Self {
+            config,
+            client,
+            rt,
+            status,
+            selected_band: 0,
+        }
     }
 
     /// Push the current config to the daemon asynchronously.
     fn push_config(&self) {
-        let Some(client) = self.client.clone() else { return };
+        let Some(client) = self.client.clone() else {
+            return;
+        };
         let cfg = self.config.clone();
         let status = Arc::clone(&self.status);
         self.rt.spawn(async move {
@@ -106,35 +113,36 @@ fn setup_visuals(ctx: &egui::Context) {
     let mut visuals = egui::Visuals::dark();
 
     // Background: deep charcoal
-    visuals.panel_fill          = Color32::from_rgb(0x0E, 0x0F, 0x14);
-    visuals.window_fill         = Color32::from_rgb(0x14, 0x15, 0x1E);
-    visuals.extreme_bg_color    = Color32::from_rgb(0x08, 0x09, 0x0D);
-    visuals.faint_bg_color      = Color32::from_rgb(0x16, 0x18, 0x24);
+    visuals.panel_fill = Color32::from_rgb(0x0E, 0x0F, 0x14);
+    visuals.window_fill = Color32::from_rgb(0x14, 0x15, 0x1E);
+    visuals.extreme_bg_color = Color32::from_rgb(0x08, 0x09, 0x0D);
+    visuals.faint_bg_color = Color32::from_rgb(0x16, 0x18, 0x24);
 
     // Accent: electric teal
-    visuals.selection.bg_fill   = Color32::from_rgb(0x1A, 0xA8, 0x8E);
-    visuals.hyperlink_color     = Color32::from_rgb(0x5E, 0xEA, 0xD4);
+    visuals.selection.bg_fill = Color32::from_rgb(0x1A, 0xA8, 0x8E);
+    visuals.hyperlink_color = Color32::from_rgb(0x5E, 0xEA, 0xD4);
 
     visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(0x1C, 0x1E, 0x2A);
-    visuals.widgets.inactive.bg_fill       = Color32::from_rgb(0x22, 0x25, 0x33);
-    visuals.widgets.hovered.bg_fill        = Color32::from_rgb(0x2A, 0x2D, 0x42);
-    visuals.widgets.active.bg_fill         = Color32::from_rgb(0x1A, 0xA8, 0x8E);
+    visuals.widgets.inactive.bg_fill = Color32::from_rgb(0x22, 0x25, 0x33);
+    visuals.widgets.hovered.bg_fill = Color32::from_rgb(0x2A, 0x2D, 0x42);
+    visuals.widgets.active.bg_fill = Color32::from_rgb(0x1A, 0xA8, 0x8E);
 
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(0x8A, 0x8D, 0xA8));
-    visuals.widgets.inactive.fg_stroke       = Stroke::new(1.0, Color32::from_rgb(0xC0, 0xC4, 0xD8));
-    visuals.widgets.hovered.fg_stroke        = Stroke::new(1.5, Color32::from_rgb(0xE0, 0xE4, 0xFF));
-    visuals.widgets.active.fg_stroke         = Stroke::new(2.0, Color32::WHITE);
+    visuals.widgets.noninteractive.fg_stroke =
+        Stroke::new(1.0_f32, Color32::from_rgb(0x8A, 0x8D, 0xA8));
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(0xC0, 0xC4, 0xD8));
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, Color32::from_rgb(0xE0, 0xE4, 0xFF));
+    visuals.widgets.active.fg_stroke = Stroke::new(2.0_f32, Color32::WHITE);
 
     visuals.widgets.noninteractive.rounding = Rounding::same(6.0);
-    visuals.widgets.inactive.rounding       = Rounding::same(6.0);
-    visuals.widgets.hovered.rounding        = Rounding::same(6.0);
-    visuals.widgets.active.rounding         = Rounding::same(6.0);
-    visuals.window_rounding                 = Rounding::same(10.0);
+    visuals.widgets.inactive.rounding = Rounding::same(6.0);
+    visuals.widgets.hovered.rounding = Rounding::same(6.0);
+    visuals.widgets.active.rounding = Rounding::same(6.0);
+    visuals.window_rounding = Rounding::same(10.0);
 
     ctx.set_visuals(visuals);
 
     // Spacing
-    style.spacing.item_spacing   = Vec2::new(8.0, 6.0);
+    style.spacing.item_spacing = Vec2::new(8.0, 6.0);
     style.spacing.button_padding = Vec2::new(12.0, 6.0);
     ctx.set_style(style);
 }
@@ -161,7 +169,7 @@ impl eframe::App for IemApp {
             });
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            render_main_panel(ui, self);
+            egui::ScrollArea::vertical().show(ui, |ui| render_main_panel(ui, self));
         });
     }
 }
@@ -213,9 +221,12 @@ fn render_status_bar(ui: &mut egui::Ui, app: &IemApp) {
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
-                RichText::new(format!("fs: {} Hz | quantum: {}", app.config.sample_rate, app.config.quantum))
-                    .font(FontId::monospace(11.0))
-                    .color(Color32::from_rgb(0x55, 0x58, 0x78)),
+                RichText::new(format!(
+                    "fs: {} Hz | quantum: {}",
+                    app.config.sample_rate, app.config.quantum
+                ))
+                .font(FontId::monospace(11.0))
+                .color(Color32::from_rgb(0x55, 0x58, 0x78)),
             );
         });
     });
@@ -232,16 +243,16 @@ fn render_band_list(ui: &mut egui::Ui, app: &mut IemApp) {
 
     let mut changed = false;
     for (i, band) in app.config.peq.iter_mut().enumerate() {
-        let label = format!(
-            "{:>6.0} Hz  {:+.1} dB",
-            band.freq, band.gain_db
-        );
+        let label = format!("{:>6.0} Hz  {:+.1} dB", band.freq, band.gain_db);
         ui.horizontal(|ui| {
             if ui.checkbox(&mut band.enabled, "").changed() {
                 changed = true;
             }
             let selected = app.selected_band == i;
-            let btn = egui::SelectableLabel::new(selected, RichText::new(&label).font(FontId::monospace(11.5)));
+            let btn = egui::SelectableLabel::new(
+                selected,
+                RichText::new(&label).font(FontId::monospace(11.5)),
+            );
             if ui.add(btn).clicked() {
                 app.selected_band = i;
             }
@@ -284,13 +295,20 @@ fn render_band_editor(ui: &mut egui::Ui, app: &mut IemApp) {
     let mut changed = false;
 
     // Filter type selector
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label("Type:");
         let types = [
-            FilterType::Peaking, FilterType::LowShelf, FilterType::HighShelf,
-            FilterType::LowPass, FilterType::HighPass, FilterType::Notch, FilterType::AllPass,
+            FilterType::Peaking,
+            FilterType::LowShelf,
+            FilterType::HighShelf,
+            FilterType::LowPass,
+            FilterType::HighPass,
+            FilterType::Notch,
+            FilterType::AllPass,
         ];
-        let names = ["Peak", "LowShelf", "HiShelf", "LowPass", "HiPass", "Notch", "AllPass"];
+        let names = [
+            "Peak", "LowShelf", "HiShelf", "LowPass", "HiPass", "Notch", "AllPass",
+        ];
         for (t, n) in types.iter().zip(names.iter()) {
             let selected = band.filter_type == *t;
             if ui.selectable_label(selected, *n).clicked() && !selected {
@@ -306,34 +324,47 @@ fn render_band_editor(ui: &mut egui::Ui, app: &mut IemApp) {
     ui.horizontal(|ui| {
         ui.label("Freq (Hz): ");
         let freq_speed = band.freq * 0.005;
-        if ui.add(
-            egui::DragValue::new(&mut band.freq)
-                .speed(freq_speed)
-                .range(20.0..=20_000.0)
-                .suffix(" Hz"),
-        ).changed() { changed = true; }
+        if ui
+            .add(
+                egui::DragValue::new(&mut band.freq)
+                    .speed(freq_speed)
+                    .range(20.0..=20_000.0)
+                    .suffix(" Hz"),
+            )
+            .changed()
+        {
+            changed = true;
+        }
     });
 
     // Gain slider (±18 dB)
     ui.horizontal(|ui| {
         ui.label("Gain (dB): ");
-        if ui.add(
-            egui::Slider::new(&mut band.gain_db, -18.0..=18.0)
-                .step_by(0.1)
-                .suffix(" dB")
-                .fixed_decimals(1),
-        ).changed() { changed = true; }
+        if ui
+            .add(
+                egui::Slider::new(&mut band.gain_db, -18.0..=18.0)
+                    .suffix(" dB")
+                    .fixed_decimals(1),
+            )
+            .changed()
+        {
+            changed = true;
+        }
     });
 
     // Q factor
     ui.horizontal(|ui| {
         ui.label("Q:         ");
-        if ui.add(
-            egui::Slider::new(&mut band.q, 0.1..=20.0)
-                .step_by(0.05)
-                .fixed_decimals(2)
-                .logarithmic(true),
-        ).changed() { changed = true; }
+        if ui
+            .add(
+                egui::Slider::new(&mut band.q, 0.1..=20.0)
+                    .fixed_decimals(2)
+                    .logarithmic(true),
+            )
+            .changed()
+        {
+            changed = true;
+        }
     });
 
     if changed {
@@ -343,8 +374,8 @@ fn render_band_editor(ui: &mut egui::Ui, app: &mut IemApp) {
 
 fn render_spatial_panel(ui: &mut egui::Ui, app: &mut IemApp) {
     use egui::Color32;
-    use egui::RichText;
     use egui::FontId;
+    use egui::RichText;
 
     ui.label(
         RichText::new("3D Spatial Audio")
@@ -359,9 +390,9 @@ fn render_spatial_panel(ui: &mut egui::Ui, app: &mut IemApp) {
     ui.horizontal(|ui| {
         ui.label(RichText::new("Mode:").color(Color32::from_rgb(0x8A, 0x8D, 0xA8)));
         for (mode, label) in [
-            (SpatialMode::Off,       "Off"),
+            (SpatialMode::Off, "Off"),
             (SpatialMode::Crossfeed, "BS2B"),
-            (SpatialMode::Hrtf,      "HRTF 3D"),
+            (SpatialMode::Hrtf, "HRTF 3D"),
         ] {
             let selected = app.config.spatial.mode == mode;
             if ui.selectable_label(selected, label).clicked() && !selected {
@@ -387,19 +418,32 @@ fn render_spatial_panel(ui: &mut egui::Ui, app: &mut IemApp) {
             let cf = &mut app.config.crossfeed;
             ui.horizontal(|ui| {
                 ui.label("Cutoff (Hz):");
-                if ui.add(egui::Slider::new(&mut cf.cutoff_hz, 200.0..=2000.0).suffix(" Hz")).changed() {
+                if ui
+                    .add(egui::Slider::new(&mut cf.cutoff_hz, 200.0..=2000.0).suffix(" Hz"))
+                    .changed()
+                {
                     changed = true;
                 }
             });
             ui.horizontal(|ui| {
                 ui.label("Feed level: ");
-                if ui.add(egui::Slider::new(&mut cf.feed_level, 0.0..=0.9).fixed_decimals(2)).changed() {
+                if ui
+                    .add(egui::Slider::new(&mut cf.feed_level, 0.0..=0.9).fixed_decimals(2))
+                    .changed()
+                {
                     changed = true;
                 }
             });
             ui.horizontal(|ui| {
                 ui.label("IATD (smpls):");
-                if ui.add(egui::DragValue::new(&mut cf.delay_samples).speed(0.5).range(0.0..=100.0)).changed() {
+                if ui
+                    .add(
+                        egui::DragValue::new(&mut cf.delay_samples)
+                            .speed(0.5)
+                            .range(0.0..=100.0),
+                    )
+                    .changed()
+                {
                     changed = true;
                 }
             });
@@ -433,16 +477,21 @@ fn render_spatial_panel(ui: &mut egui::Ui, app: &mut IemApp) {
     ui.label(RichText::new("Output").color(Color32::from_rgb(0x8A, 0x8D, 0xA8)));
     ui.horizontal(|ui| {
         ui.label("Gain (dB):");
-        if ui.add(
-            egui::Slider::new(&mut app.config.output_gain_db, -20.0..=6.0)
-                .suffix(" dB")
-                .fixed_decimals(1),
-        ).changed() {
+        if ui
+            .add(
+                egui::Slider::new(&mut app.config.output_gain_db, -20.0..=6.0)
+                    .suffix(" dB")
+                    .fixed_decimals(1),
+            )
+            .changed()
+        {
             changed = true;
         }
     });
 
-    if changed { app.push_config(); }
+    if changed {
+        app.push_config();
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -468,4 +517,17 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| Ok(Box::new(IemApp::new(cc)))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spawned_ipc_tasks_run_without_block_on() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let rt = ipc_runtime().unwrap();
+        rt.spawn(async move { tx.send(()).unwrap() });
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    }
 }

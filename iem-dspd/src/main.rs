@@ -2,27 +2,25 @@
 //!
 //! Architecture:
 //! ```text
-//!  ┌─────────────┐   ArcSwap<DspConfig>   ┌──────────────────────┐
-//!  │  IPC Server │──────────────────────→ │  RT Audio Thread     │
-//!  │  (tokio)    │                         │  PipeWire callback   │
-//!  └─────────────┘                         │  10x Biquad PEQ      │
-//!         ↑                                │  BS2B Crossfeed      │
-//!         │ UnixDomainSocket               └──────────────────────┘
-//!  ┌──────┴──────┐                                  │
-//!  │  iem-ui     │           PipeWire Graph          │
-//!  └─────────────┘   sink ←── DSP ←── apps ─────────┘
+//!  iem-ui, iem-tracker.py
+//!         │ Unix domain socket
+//!  ┌──────▼──────┐    SharedState     ┌──────────────────────┐
+//!  │ IPC server  │───────────────────→│ Audio thread         │
+//!  │ (tokio)     │  lock-free reads   │ EQ → spatial → gain  │
+//!  └─────────────┘                    └──────────────────────┘
+//!
+//!  apps ──→ "iem-dspd" sink ──→ DSP ──→ default hardware sink
 //! ```
-
-mod dsp;
-mod ipc;
-mod pw;
 
 use std::{path::PathBuf, sync::Arc};
 
-use arc_swap::ArcSwap;
-use iem_common::DspConfig;
+use iem_common::socket_path;
+use iem_dspd::{
+    ipc, pw,
+    state::{load_or_create_config, SharedState},
+};
 use tracing::{error, info};
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{filter::LevelFilter, EnvFilter};
 
 fn config_path() -> PathBuf {
     dirs::config_dir()
@@ -31,39 +29,26 @@ fn config_path() -> PathBuf {
         .join("config.toml")
 }
 
-fn load_config(path: &PathBuf) -> DspConfig {
-    match std::fs::read_to_string(path) {
-        Ok(s) => toml::from_str(&s).unwrap_or_else(|e| {
-            error!("Config parse error: {e}. Using KZ Castor defaults.");
-            DspConfig::kz_castor_default()
-        }),
-        Err(_) => {
-            info!("No config at {path:?}. Writing KZ Castor defaults.");
-            let cfg = DspConfig::kz_castor_default();
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            let _ = std::fs::write(path, toml::to_string_pretty(&cfg).unwrap());
-            cfg
-        }
-    }
-}
-
-fn main() {
+fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env().add_directive("iem_dspd=info".parse().unwrap()))
+        .with_env_filter(
+            EnvFilter::builder()
+                .with_default_directive(LevelFilter::INFO.into())
+                .from_env_lossy(),
+        )
         .init();
 
-    info!("iem-dspd starting — KZ Castor DSP daemon v{}", env!("CARGO_PKG_VERSION"));
+    info!(
+        "iem-dspd starting — KZ Castor DSP daemon v{}",
+        env!("CARGO_PKG_VERSION")
+    );
 
     let cfg_path = config_path();
-    let initial_cfg = load_config(&cfg_path);
-    let shared_cfg: Arc<ArcSwap<DspConfig>> = Arc::new(ArcSwap::new(Arc::new(initial_cfg)));
+    let state = Arc::new(SharedState::new(load_or_create_config(&cfg_path)));
 
-    // IPC socket path
-    let socket_path = PathBuf::from("/tmp/iem-dspd.sock");
+    let socket_path = socket_path();
     if socket_path.exists() {
-        let _ = std::fs::remove_file(&socket_path);
+        std::fs::remove_file(&socket_path)?;
     }
 
     // Build tokio runtime for IPC — does NOT touch the RT audio thread.
@@ -71,21 +56,16 @@ fn main() {
         .worker_threads(2)
         .thread_name("iem-ipc")
         .enable_all()
-        .build()
-        .expect("tokio runtime");
+        .build()?;
 
-    // Spawn IPC server on the async runtime.
-    let cfg_for_ipc = Arc::clone(&shared_cfg);
-    let cfg_path_clone = cfg_path.clone();
+    let ipc_state = Arc::clone(&state);
     rt.spawn(async move {
-        if let Err(e) = ipc::run_server(socket_path, cfg_for_ipc, cfg_path_clone).await {
+        if let Err(e) = ipc::run_server(socket_path, ipc_state, cfg_path).await {
             error!("IPC server error: {e}");
+            std::process::exit(1);
         }
     });
 
-    // Launch PipeWire main loop + virtual sink.
-    // This blocks the main thread (PW main loop runs here).
-    pw::run_pipewire_main_loop(shared_cfg);
-
-    info!("iem-dspd exiting.");
+    // Blocks: the PipeWire main loop runs on this thread.
+    pw::run_pipewire_main_loop(state)
 }

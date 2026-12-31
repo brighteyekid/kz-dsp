@@ -37,25 +37,31 @@
         <a href="../index.html" class="back">← Back to Home</a>
         
         <h1>Documentation</h1>
-        <p>The KZ Castor DSP is an advanced audio daemon and UI suite built in Rust, leveraging PipeWire for zero-latency audio manipulation. This guide explains how to deploy and configure the entire stack.</p>
+        <p>The KZ Castor DSP is an advanced audio daemon and UI suite built in Rust, using PipeWire for low-latency audio processing. This guide explains how to deploy and configure the entire stack.</p>
         
         <h2>1. Installation</h2>
-        <p>Ensure you have Rust, Cargo, and PipeWire installed on your Linux machine.</p>
-        <pre><code>git clone https://github.com/brighteyekid/kz-dsp.git
+        <p>On a fresh Ubuntu 24.04 machine:</p>
+        <pre><code>sudo apt install -y git curl build-essential pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev
+curl -sSf https://sh.rustup.rs | sh -s -- -y &amp;&amp; . "$HOME/.cargo/env"   # skip if you have Rust 1.88+
+
+git clone https://github.com/brighteyekid/kz-dsp.git
 cd kz-dsp
-cargo build --release
-cp target/release/iem-dspd ~/.cargo/bin/
-cp target/release/iem-ui ~/.cargo/bin/</code></pre>
+cargo build --release</code></pre>
 
         <h2>2. Running the Daemon</h2>
-        <p>The DSP engine runs as a systemd background service. It will intercept your default PipeWire sink and apply the EQ and HRTF parameters natively before sending to hardware.</p>
-        <pre><code>systemctl --user start iem-dspd
-systemctl --user status iem-dspd</code></pre>
+        <p>Install the daemon as a systemd user service, along with the control panel:</p>
+        <pre><code>install -Dm755 target/release/iem-dspd target/release/iem-ui -t ~/.cargo/bin
+install -Dm644 systemd/iem-dspd.service -t ~/.config/systemd/user
+install -Dm644 iem-ui.desktop -t ~/.local/share/applications
+systemctl --user daemon-reload
+systemctl --user enable iem-dspd
+systemctl --user restart iem-dspd</code></pre>
+        <p>Then choose <strong>KZ Castor DSP</strong> as the output device in your sound settings. The daemon plays the processed audio into your real output device.</p>
         <p>To view the control panel, run <code>iem-ui</code> in your terminal or application launcher.</p>
 
         <h2>3. Enabling Spatial Head Tracking</h2>
-        <p>World-locked spatial audio requires the Python tracker module which uses OpenCV and MediaPipe Tasks API to estimate head yaw.</p>
-        <pre><code>cd ~/Documents/kz
+        <p>World-locked spatial audio requires the Python tracker module which uses OpenCV and MediaPipe Tasks API to estimate head yaw. Run it from the cloned <code>kz-dsp</code> folder, with the daemon running.</p>
+        <pre><code>sudo apt install -y python3-venv
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
