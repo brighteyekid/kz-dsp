@@ -23,7 +23,7 @@ eframe = { version = "0.36", default-features = false, features = [
 ] }
 # Draws the title bar on GNOME, which leaves that to each app on Wayland.
 winit = { version = "0.30", default-features = false, features = ["wayland-csd-adwaita"] }
-egui = "0.36"
+egui = "0.38"
 egui_plot = "0.37"      # frequency response plot
 
 # Async IPC client
