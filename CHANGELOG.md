@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- Fixed the control panel not opening on Wayland, which broke in 1.2.0.
+- The control panel has a proper title bar on GNOME.
+
 ## 1.2.0
 
 - Fixed dropouts with browsers: the default `quantum` is now 1024 instead of 256. If your config file still says 256, change it and restart the daemon.
