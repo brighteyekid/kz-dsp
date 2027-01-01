@@ -31,4 +31,4 @@ toml = "1"
 anyhow = "1"
 
 # Config path resolution (~/.config/…)
-dirs = "6"
+dirs = "7"
