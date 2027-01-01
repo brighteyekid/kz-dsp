@@ -5,6 +5,9 @@ updates:
     schedule:
       interval: monthly
     groups:
+      # These only build when updated together.
+      egui:
+        patterns: [egui, eframe, egui_plot]
       compatible:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
